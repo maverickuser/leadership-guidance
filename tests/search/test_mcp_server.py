@@ -85,7 +85,7 @@ def test_description_without_an_index_is_generic():
     )
 
 
-# spec: mcp-server / Local MCP server (Links only in further reading)
+# spec: mcp-server / Search tool (No quotes asked for)
 def test_tool_description_keeps_links_for_further_reading():
     d = mcp_server.tool_description(None, default_limit=5)
     assert "further-reading list" in d and "don't name posts in the answer's text" in d
