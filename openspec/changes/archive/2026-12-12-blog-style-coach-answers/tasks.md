@@ -22,8 +22,8 @@
 
 ## 3. After merge
 
-- [ ] 3.1 User runs `archive mcp --install-command`
-- [ ] 3.2 Sync specs and archive the change
+- [x] 3.1 User runs `archive mcp --install-command`
+- [x] 3.2 Sync specs and archive the change
 
 ## Every PR (definition of done)
 
