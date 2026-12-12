@@ -46,7 +46,7 @@ Negative rules are stated once each, plainly. Models tend to fall back to "as X 
 
 ### 3. Bring the other three texts in line
 - `SERVER_INSTRUCTIONS`: the writer's voice; no post names or quotes in the text; a further-reading list at the end that links each post.
-- `tool_description()`: "Keep each post's title and URL for the further-reading list at the end; don't name posts in the answer's text." Without this the search tool would contradict the prompt.
+- `tool_description()`: "Keep each post's title and URL for the further-reading list at the end; don't name posts in the answer's text." Passages become "the evidence", not "the evidence to quote", and the agent searches them "for evidence", not "for quotes". Without this the search tool would contradict the prompt. This changes the "Search tool" requirement too.
 - The `ask` prompt's description and the command's `description:` line: "a short write-up, with further reading at the end".
 
 ### 4. The eval is untouched

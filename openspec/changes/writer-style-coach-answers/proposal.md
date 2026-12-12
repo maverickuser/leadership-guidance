@@ -11,7 +11,7 @@ Answers from `/ask-coach` still read like a summary of posts. Each point names i
   - **Further reading at the end.** A closing `### Further reading` list replaces `### Sources`: each post used, as `[Title](URL)`, with no dates. It stays the only place with links.
   - **Unchanged:** the research steps; a `## ` title and an opening paragraph with the direct answer; a few `### ` sections in prose; "Try this week" (two to four actions, now without naming posts; skipped for narrow questions); saying plainly when the archive doesn't cover something; never filling gaps from general knowledge.
   - **Disagreement between posts:** still described, but as "some advice says X; other advice says Y" with the reason for the difference, not by post title.
-- The server instructions (`SERVER_INSTRUCTIONS`, for quick answers without the prompt) and the `ask` prompt's and command's descriptions say the same: writer's voice, no post names or quotes in the text, a further-reading list at the end.
+- The server instructions (`SERVER_INSTRUCTIONS`, for quick answers without the prompt), the `search` tool's description (which today calls passages "the evidence to quote") and the `ask` prompt's and command's descriptions say the same: writer's voice, no post names or quotes in the text, a further-reading list at the end.
 - The answer eval is unchanged. It keeps its frozen version 2 instructions (inline links), so its saved answers, grades and labels stay valid.
 - After merging, the user runs `archive mcp --install-command` again to update `~/.claude/commands/ask-coach.md`. The README says so.
 

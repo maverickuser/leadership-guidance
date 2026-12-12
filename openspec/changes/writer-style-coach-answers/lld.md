@@ -49,6 +49,8 @@ A narrow, factual question needs only the title, the direct answer and the Furth
 
 `"Put exact phrases in double quotes. Keep each post's title and URL for the further-reading list at the end of the answer; don't name posts in the answer's text.\n"`
 
+The same description calls passages "the evidence to quote" and says to search passages "for quotes". Both become "evidence", so the tool doesn't ask for quotes the prompt forbids. The delta spec modifies the "Search tool" requirement to match.
+
 ### Descriptions
 
 - `ask` prompt: `"Answer a question from the archive as a short write-up, with further reading at the end."` The title "Ask the leadership coach" stays.
@@ -66,7 +68,8 @@ No new errors, inputs, logs or secrets. The `ask` prompt still logs only the que
 - `test_ask_prompt_is_listed`: `"short write-up"` and `"further reading"` in the description; `"coach"` not in it.
 - `test_ask_prompt_returns_the_question_and_how_to_answer`: replace the voice and credit phrases with `"by a writer explaining the topic"`, `'the reader as "you", not in the first person'`, `"Never claim experiences"`, `"Don't name posts, newsletters or authors in the text"`, `"don't quote the posts"`, `"without naming the posts"`, `"without naming posts"`, `'"### Further reading"'`, `"with no date"`, `"except the \"Further reading\" section"`. Assert gone: `'in the first person ("I")'`, `"in quotation marks"`, `"naming the post's title in the text"`, `"as one post puts it"`, `'"### Sources"'`, `"with its date"`. Keep the order check (`Try this week` before `Further reading`) and the single-link check (`](URL)` once, after `"### Further reading"`). Tags: `# spec: mcp-server / Ask prompt (No post names or quotes in the text)`, `(The writer's voice)`, `(Posts disagree)`, `(A narrow question)`.
 - `test_server_name_and_instructions`: `"by a writer explaining the topic"`, `"not in the first person"`, `"never claiming experience"`, `"without naming or quoting posts in the text"`, `"further-reading list that links each post used"`, `"`ask` prompt"`, `"/ask-coach"`; not `"coach"` except inside `leadership-coach`/`ask-coach`, not `"Name the posts"`. Tags: `(Links only in further reading)`, `(The writer's voice in quick answers)`.
-- New `test_tool_description_keeps_links_for_further_reading`: `tool_description(None, 5)` contains `"further-reading list"` and `"don't name posts in the answer's text"`, not `"name posts by title in the text"`.
+- New `test_tool_description_keeps_links_for_further_reading`: `tool_description(None, 5)` contains `"further-reading list"` and `"don't name posts in the answer's text"`, not `"name posts by title in the text"` or `"for quotes"`. Tag: `# spec: mcp-server / Search tool (No quotes asked for)`.
+- `test_tool_is_listed_with_a_description_from_the_index`: `"Passages are the evidence."` replaces `"evidence to quote"`, which must be gone.
 - `test_command_text_passes_the_whole_question`: new `description:` prefix; the file still ends with `ASK_INSTRUCTIONS`.
 
 `tests/search/test_answers.py`: no change. `ANSWER_INSTRUCTIONS != mcp_server.ASK_INSTRUCTIONS` still holds.

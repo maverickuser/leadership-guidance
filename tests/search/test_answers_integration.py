@@ -55,7 +55,7 @@ def test_each_question_gets_one_answer_saved_with_its_searches(cfg):
     assert load_run(cfg.output_dir, "baseline").records["bar-raiser"].answer == r.answer
 
 
-# spec: answer-evaluation / Generate answers (Searches use the live settings)
+# spec: answer-evaluation / Generate answers for the eval questions (Searches use the live settings)
 def test_the_plan_is_a_summaries_search_then_a_passages_search(cfg):
     got = retrieve(make_service(cfg), "bar raiser", 5)
     assert [{r.kind for r in resp.results} for resp in got.responses] == [{"summary"}, {"passage"}]

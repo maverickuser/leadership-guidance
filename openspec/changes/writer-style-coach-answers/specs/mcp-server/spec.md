@@ -15,6 +15,41 @@ The system SHALL provide a local MCP (Model Context Protocol) server named `lead
 - **WHEN** an MCP client reads the server's instructions
 - **THEN** they tell the agent to write as a writer explaining to the reader as "you", not in the first person, and never to claim experience of its own
 
+### Requirement: Search tool
+The server SHALL expose a tool named `search` with these arguments:
+- `query`: string, required.
+- `limit`: integer, optional, default 10, at most 30.
+- `source`: list of source ids, optional.
+- `category`: list of strings, optional.
+- `since` and `until`: ISO dates, optional.
+- `kind`: `all`, `passages` or `summaries`, optional, default `all`.
+
+It SHALL run hybrid search with re-ranking and return the results defined in `hybrid-search`, both as structured content and as readable text, together with the query, the filters applied and whether results were re-ranked.
+
+The tool description SHALL tell agents:
+- what the archive contains: each source with its name, post count and date range;
+- the valid category names per source;
+- that results are passages and post summaries to be collated into an answer;
+- that summaries help find relevant posts while passages are the evidence;
+- to keep each post's title and URL for the further-reading list at the end of the answer, without naming posts in the answer's text;
+- that broad questions can start with `kind: "summaries"`.
+
+#### Scenario: Agent search
+- **WHEN** an agent calls `search` with `query: "how to give feedback to a senior engineer"`
+- **THEN** it receives up to 10 ranked passages, each with source, post title, URL, date, categories, section heading and text
+
+#### Scenario: Filtered search
+- **WHEN** an agent calls `search` with `query: "hiring"` and `since: "2025-01-01"`
+- **THEN** every returned passage is from a post published on or after 2025-01-01
+
+#### Scenario: Source search
+- **WHEN** an agent calls `search` with `query: "on-call"` and `source: ["pragmatic-engineer"]`
+- **THEN** every returned result is from The Pragmatic Engineer
+
+#### Scenario: No quotes asked for
+- **WHEN** an agent reads the `search` tool's description
+- **THEN** it does not ask the agent to quote passages, and it says to keep each post's title and URL for the further-reading list
+
 ### Requirement: Ask prompt
 The server SHALL expose an MCP prompt named `ask` with one required argument, `question` (string). Getting the prompt SHALL return a single user message that contains the question and instructions for answering it from the archive with the `search` tool. The instructions SHALL tell the agent to:
 - start a broad question with a summaries search to find the relevant posts, then search passages for evidence, preferring passages from those posts; a narrow factual question may go straight to passages; run more than one search when the question has several parts;

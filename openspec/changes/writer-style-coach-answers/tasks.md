@@ -16,7 +16,7 @@
 ## 2. Ask prompt: writer-style answers, further reading at the end (PR 2, branch `writer/02-writer-style-prompt`)
 
 - [ ] 2.1 `mcp_server.py`: new `ASK_INSTRUCTIONS` writing block
-- [ ] 2.2 `mcp_server.py`: new `SERVER_INSTRUCTIONS`, `tool_description()` citation line, `ask` prompt and command descriptions
+- [ ] 2.2 `mcp_server.py`: new `SERVER_INSTRUCTIONS`, `tool_description()` citation line and "evidence to quote" wording, `ask` prompt and command descriptions
 - [ ] 2.3 Tests: prompt phrases and removed phrases, link only after "### Further reading", server instructions, tool description, command description
 - [ ] 2.4 README "Ask for a full answer": new format, and re-run `archive mcp --install-command`
 
