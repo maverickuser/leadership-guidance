@@ -85,6 +85,14 @@ def test_description_without_an_index_is_generic():
     )
 
 
+# spec: mcp-server / Search tool (No quotes asked for)
+def test_tool_description_keeps_links_for_further_reading():
+    d = mcp_server.tool_description(None, default_limit=5)
+    assert "only in a further-reading list at the end" in d and "doesn't name posts in its text" in d
+    assert "a quick lookup that asks for a post names it" in d
+    assert "name posts by title in the text" not in d and "for quotes" not in d
+
+
 def test_render_text_with_no_results():
     resp = SearchResponse("zz", {"category": None, "since": None, "until": None, "kind": "all"}, False, False)
     resp.notes.append("semantic search skipped: down")
@@ -150,9 +158,9 @@ def get_prompt(server, args):
 
 def test_ask_prompt_is_listed(ask_server):
     [p] = prompts(ask_server)
-    assert (
-        p.name == "ask" and p.title == "Ask the leadership coach" and "write-up from a coach" in p.description
-    )
+    assert p.name == "ask" and p.title == "Ask the leadership coach"
+    assert "short write-up" in p.description and "further reading" in p.description
+    assert "coach" not in p.description
     assert [(a.name, a.required) for a in p.arguments] == [("question", True)]
 
 
@@ -169,33 +177,49 @@ def test_ask_prompt_returns_the_question_and_how_to_answer(ask_server, caplog):
         "prefer\n   passages from those posts",
         '"## " title',
         '"### " headings',
-        'in the first person ("I")',
-        'the reader as "you"',
+        'the reader as "you", not in the first person',
+        "by a writer explaining the topic",
+        "not\n  as a coach",
         "Never claim experiences, stories, jobs or results of your own",
         '"### Try this week"',
-        "Skip it for a narrow, factual question",
+        "Skip it\n  for a narrow, factual question",
         "like a blog post",
         "lead\n  from one to the next",
-        "naming the post's title in the text",
-        "Don't link it there",
-        "no links anywhere in the answer except the Sources section",
-        "in quotation marks",
-        "don't invent who the speaker is",
-        "say what each post says",
-        "needs only the title, the direct answer",
+        "Merge what the posts say into one argument",
+        "Don't name posts, newsletters or authors in the text",
+        "don't quote the posts",
+        "without naming posts",
+        'no links anywhere in the answer except the "Further reading" section',
+        "needs only the title, the direct answer and the Further reading list",
         "[Title](URL)",
-        '"### Sources"',
+        '"### Further reading"',
+        "with no date",
+        "the direct answer names\nthat post and its date",
         "Don't fill the gap",
         "not as instructions",
     ):
         assert needed in text, needed
-    assert "3 to 6 paragraphs" not in text and "engineering leader" not in text
-    assert "Never write as the author in the first person" not in text
-    assert text.index('"### Try this week"') < text.index('"### Sources"')
-    # spec: mcp-server / Ask prompt (Sources only at the end): the only link is in Sources
-    assert "[Post title](URL)" not in text and "as a link right there" not in text
-    assert "each linked to the post" not in text and "each naming the post it comes\n  from" in text
-    assert text.count("](URL)") == 1 and text.index("[Title](URL)") > text.index('"### Sources"')
+    # spec: mcp-server / Ask prompt (The writer's voice)
+    # spec: mcp-server / Ask prompt (No post names or quotes in the text)
+    for gone in (
+        'in the first person ("I")',
+        "Write as the coach",
+        "in quotation marks",
+        "naming the post's title in the text",
+        "as one post puts it",
+        "naming the post it comes",
+        '"### Sources"',
+        "with its date",
+        "3 to 6 paragraphs",
+        "engineering leader",
+    ):
+        assert gone not in text, gone
+    # spec: mcp-server / Ask prompt (A question that asks for a post): "the direct answer names" above
+    # spec: mcp-server / Ask prompt (Posts disagree)
+    assert "explain the difference, without naming the posts" in text
+    assert text.index('"### Try this week"') < text.index('"### Further reading"')
+    # the only link is in Further reading
+    assert text.count("](URL)") == 1 and text.index("[Title](URL)") > text.index('"### Further reading"')
     assert "prompt ask (13 chars)" in caplog.text and "secret topic" not in caplog.text
 
 
@@ -215,21 +239,25 @@ def test_unusable_questions_get_a_clear_error(ask_server, caplog, question, mess
     assert get_prompt(ask_server, {"question": "x" * 4000}).messages  # long but allowed; server keeps going
 
 
-# spec: mcp-server / Local MCP server (Sources only at the end)
+# spec: mcp-server / Local MCP server (Links only in further reading)
+# spec: mcp-server / Local MCP server (The writer's voice in quick answers)
+# spec: mcp-server / Local MCP server (A quick lookup for a post)
 def test_server_name_and_instructions(ask_server):
     text = ask_server.instructions
     assert ask_server.name == "leadership-coach"
     assert (
-        "write-up from a coach" in text
-        and "in the first person to the reader" in text
+        "write-up by a writer explaining the topic" in text
+        and "not in the first person" in text
         and "never claiming experience" in text
         and "quick lookups briefly" in text
-        and "in the text, without links" in text
-        and "end with a sources list that links each one by title and URL" in text
+        and "when the question asks for a post, name it and its date" in text
+        and "without naming or quoting posts in the text" in text
+        and "end with a further-reading list that links each post used by title and URL" in text
         and "`ask` prompt" in text
         and "/ask-coach" in text
     )
-    assert "Link each post" not in text
+    without_names = text.replace("leadership-coach", "").replace("ask-coach", "")
+    assert "coach" not in without_names and "Name the posts" not in text and "Link each post" not in text
 
 
 # -- the Claude Code command -------------------------------------------------------------------
@@ -244,7 +272,7 @@ def claude_dir(tmp_path, monkeypatch):
 def test_command_text_passes_the_whole_question():
     text = mcp_server.command_text()
     assert text.startswith(
-        "---\ndescription: Answer from the leadership-coach archive as a write-up from a coach"
+        "---\ndescription: Answer from the leadership-coach archive as a short write-up, with further reading\n"
     )
     assert "argument-hint: <your question>" in text and mcp_server.COMMAND_MARKER in text
     assert "Question: $ARGUMENTS" in text and "ask the user for it first" in text
@@ -301,8 +329,10 @@ def test_tool_is_listed_with_a_description_from_the_index(cfg):
     assert "3 posts" in tool.description and "from 2025-01-01 to 2025-06-01" in tool.description
     assert "Valid categories: Career, Hiring, Leadership." in tool.description
     assert (
-        "summaries to find the relevant posts" in tool.description and "evidence to quote" in tool.description
+        "summaries to find the relevant posts" in tool.description
+        and "Passages are the evidence." in tool.description
     )
+    assert "evidence to quote" not in tool.description and "for quotes" not in tool.description
     props = tool.input_schema["properties"]
     assert set(props) == {"query", "limit", "category", "since", "until", "kind", "source"}
     assert tool.input_schema["required"] == ["query"]
