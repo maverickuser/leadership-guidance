@@ -343,7 +343,7 @@ def test_grades_are_found_in_any_run_and_a_good_grade_clears_the_error(tmp_path)
     assert judge.calls == [] and run.records["q1"].grade["overall"] == 2 and run.records["q1"].error is None
 
 
-# spec: answer-evaluation / Generate answers (The live prompt changes)
+# spec: answer-evaluation / Generate answers for the eval questions (The live prompt changes)
 def test_the_answer_eval_keeps_the_version_2_instructions():
     import hashlib
 
