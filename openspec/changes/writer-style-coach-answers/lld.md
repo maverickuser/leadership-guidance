@@ -81,3 +81,11 @@ README "Ask for a full answer" first paragraph becomes:
 > This has Claude research the question (post summaries first, then passages from the best posts) and answer as a short write-up, like a blog post by a writer explaining the topic to you: a title and a few connected sections that merge what the posts say into one argument, a few things to try this week, and a further-reading list at the end with the links. The text doesn't name or quote the posts, so it reads straight through. It never claims experience of its own, and it says where posts disagree or where the archive is silent.
 
 The `--install-command` paragraph's example becomes "(for example, after the switch to writer-style answers)".
+
+## 7. Review fix: quick lookups for a post
+
+`/code-review` on PR 2 found that the no-names rule also hit quick lookups ("which post covered skip-level 1:1s?"), where the post is the answer. The rule now applies to advice write-ups only:
+- `SERVER_INSTRUCTIONS`: "In those write-ups, merge what the posts say… Answer quick lookups briefly; when the question asks for a post, name it and its date."
+- `tool_description()`: "an advice write-up lists them only in a further-reading list at the end and doesn't name posts in its text; a quick lookup that asks for a post names it."
+- `ASK_INSTRUCTIONS` ends: "If the question asks for a post (which post covered something, or when), the direct answer names that post and its date."
+- Delta spec: new scenarios "A quick lookup for a post" (Local MCP server) and "A question that asks for a post" (Ask prompt).

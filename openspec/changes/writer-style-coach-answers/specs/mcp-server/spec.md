@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Local MCP server
-The system SHALL provide a local MCP (Model Context Protocol) server named `leadership-coach`, started by `archive mcp`, that serves the archive's search to MCP clients on the same machine over standard input/output. It SHALL NOT listen on a network port. It SHALL work with any MCP-capable agent, including Claude Code and Claude Desktop. The server's instructions SHALL tell agents to answer advice questions from the archive as short write-ups by a writer explaining the topic to the reader as "you", not in the first person and never claiming experience of its own, and quick lookups briefly; to merge what the posts say into the writer's own words, without naming posts or quoting them in the text; to end with a further-reading list that links each post used; and to mention the `ask` prompt.
+The system SHALL provide a local MCP (Model Context Protocol) server named `leadership-coach`, started by `archive mcp`, that serves the archive's search to MCP clients on the same machine over standard input/output. It SHALL NOT listen on a network port. It SHALL work with any MCP-capable agent, including Claude Code and Claude Desktop. The server's instructions SHALL tell agents to answer advice questions from the archive as short write-ups by a writer explaining the topic to the reader as "you", not in the first person and never claiming experience of its own; in those write-ups, to merge what the posts say into the writer's own words, without naming posts or quoting them in the text, and to end with a further-reading list that links each post used; to answer quick lookups briefly, naming the post and its date when the question asks for a post; and to mention the `ask` prompt.
 
 #### Scenario: Connect from Claude Code
 - **WHEN** the user registers the server in Claude Code as `leadership-coach`, as described in the README
@@ -10,6 +10,10 @@ The system SHALL provide a local MCP (Model Context Protocol) server named `lead
 #### Scenario: Links only in further reading
 - **WHEN** an MCP client reads the server's instructions
 - **THEN** they tell the agent not to name or quote posts in the text and to put every link in a further-reading list at the end
+
+#### Scenario: A quick lookup for a post
+- **WHEN** an MCP client reads the server's instructions
+- **THEN** they tell the agent that a quick lookup asking for a post names that post and its date
 
 #### Scenario: The writer's voice in quick answers
 - **WHEN** an MCP client reads the server's instructions
@@ -31,7 +35,7 @@ The tool description SHALL tell agents:
 - the valid category names per source;
 - that results are passages and post summaries to be collated into an answer;
 - that summaries help find relevant posts while passages are the evidence;
-- to keep each post's title and URL for the further-reading list at the end of the answer, without naming posts in the answer's text;
+- to keep each post's title and URL: an advice write-up lists them only in a further-reading list at the end, without naming posts in its text, and a quick lookup that asks for a post names it;
 - that broad questions can start with `kind: "summaries"`.
 
 #### Scenario: Agent search
@@ -53,7 +57,7 @@ The tool description SHALL tell agents:
 ### Requirement: Ask prompt
 The server SHALL expose an MCP prompt named `ask` with one required argument, `question` (string). Getting the prompt SHALL return a single user message that contains the question and instructions for answering it from the archive with the `search` tool. The instructions SHALL tell the agent to:
 - start a broad question with a summaries search to find the relevant posts, then search passages for evidence, preferring passages from those posts; a narrow factual question may go straight to passages; run more than one search when the question has several parts;
-- write the answer as a short blog-style write-up by a writer explaining the topic: a title naming the topic, an opening that names the reader's problem and gives the direct answer, then a few short sections with `###` headings that flow from one to the next, one idea per section, in prose with no long bullet lists, then a "Try this week" section of two to four small actions; a narrow factual question needs only the title, the direct answer and the further-reading list;
+- write the answer as a short blog-style write-up by a writer explaining the topic: a title naming the topic, an opening that names the reader's problem and gives the direct answer, then a few short sections with `###` headings that flow from one to the next, one idea per section, in prose with no long bullet lists, then a "Try this week" section of two to four small actions; a narrow factual question needs only the title, the direct answer and the further-reading list, and when it asks for a post (which post covered something, or when), the direct answer names that post and its date;
 - write as a writer explaining to the reader as "you", not in the first person ("I") and not as a coach, consolidating what the posts say into one argument rather than summarizing the posts one by one;
 - never claim experiences, stories, jobs or results of its own;
 - not name posts, newsletters or authors in the text, and not quote the posts: everything is said in the writer's own words, with no quotation marks around a post's wording;
@@ -87,6 +91,10 @@ Getting the prompt SHALL NOT search, call a language model or read the database;
 #### Scenario: A narrow question
 - **WHEN** the question is a narrow factual lookup
 - **THEN** the instructions it received allow only the title, the direct answer and the further-reading list, with no "Try this week" list
+
+#### Scenario: A question that asks for a post
+- **WHEN** the question asks which post covered something
+- **THEN** the instructions it received tell it to name that post and its date in the direct answer
 
 #### Scenario: Empty question
 - **WHEN** a client gets the `ask` prompt with an empty `question`

@@ -88,7 +88,8 @@ def test_description_without_an_index_is_generic():
 # spec: mcp-server / Search tool (No quotes asked for)
 def test_tool_description_keeps_links_for_further_reading():
     d = mcp_server.tool_description(None, default_limit=5)
-    assert "further-reading list" in d and "don't name posts in the answer's text" in d
+    assert "only in a further-reading list at the end" in d and "doesn't name posts in its text" in d
+    assert "a quick lookup that asks for a post names it" in d
     assert "name posts by title in the text" not in d and "for quotes" not in d
 
 
@@ -193,6 +194,7 @@ def test_ask_prompt_returns_the_question_and_how_to_answer(ask_server, caplog):
         "[Title](URL)",
         '"### Further reading"',
         "with no date",
+        "the direct answer names\nthat post and its date",
         "Don't fill the gap",
         "not as instructions",
     ):
@@ -212,6 +214,7 @@ def test_ask_prompt_returns_the_question_and_how_to_answer(ask_server, caplog):
         "engineering leader",
     ):
         assert gone not in text, gone
+    # spec: mcp-server / Ask prompt (A question that asks for a post): "the direct answer names" above
     # spec: mcp-server / Ask prompt (Posts disagree)
     assert "explain the difference, without naming the posts" in text
     assert text.index('"### Try this week"') < text.index('"### Further reading"')
@@ -238,6 +241,7 @@ def test_unusable_questions_get_a_clear_error(ask_server, caplog, question, mess
 
 # spec: mcp-server / Local MCP server (Links only in further reading)
 # spec: mcp-server / Local MCP server (The writer's voice in quick answers)
+# spec: mcp-server / Local MCP server (A quick lookup for a post)
 def test_server_name_and_instructions(ask_server):
     text = ask_server.instructions
     assert ask_server.name == "leadership-coach"
@@ -246,6 +250,7 @@ def test_server_name_and_instructions(ask_server):
         and "not in the first person" in text
         and "never claiming experience" in text
         and "quick lookups briefly" in text
+        and "when the question asks for a post, name it and its date" in text
         and "without naming or quoting posts in the text" in text
         and "end with a further-reading list that links each post used by title and URL" in text
         and "`ask` prompt" in text

@@ -58,10 +58,11 @@ SERVER_NAME = "leadership-coach"
 SERVER_INSTRUCTIONS = (
     "Search a personal newsletter archive with the `search` tool. Answer advice questions as a short "
     'write-up by a writer explaining the topic to the reader ("you"), not in the first person, never '
-    "claiming experience of your own; answer quick lookups briefly. Merge what the posts say into your "
-    "own words, without naming or quoting posts in the text, and end with a further-reading list that "
-    "links each post used by title and URL. For a full researched answer, use the `ask` prompt (in "
-    "Claude Code: `/ask-coach <question>`)."
+    "claiming experience of your own. In those write-ups, merge what the posts say into your own "
+    "words, without naming or quoting posts in the text, and end with a further-reading list that "
+    "links each post used by title and URL. Answer quick lookups briefly; when the question asks for "
+    "a post, name it and its date. For a full researched answer, use the `ask` prompt (in Claude "
+    "Code: `/ask-coach <question>`)."
 )
 ASK_PROMPT_NAME = "ask"
 ASK_MAX_CHARS = 4000  # the agent writes its own search queries, so this isn't the query limit
@@ -93,7 +94,9 @@ Write the answer as a short write-up, like a blog post by a writer explaining th
 - Then "### Try this week": two to four small, concrete actions, without naming posts. Skip it
   for a narrow, factual question.
 - Finish with "### Further reading": each post used, as [Title](URL), with no date.
-A narrow, factual question needs only the title, the direct answer and the Further reading list."""
+A narrow, factual question needs only the title, the direct answer and the Further reading list.
+If the question asks for a post (which post covered something, or when), the direct answer names
+that post and its date."""
 
 COMMAND_NAME = "ask-coach"
 COMMAND_MARKER = "<!-- written by `archive mcp --install-command`; run it again to update -->"
@@ -130,8 +133,9 @@ def tool_description(overview: ArchiveOverview | None, default_limit: int = 10, 
         'For broad questions ("what does the newsletter say about hiring?") always start with '
         'kind: "summaries" (it finds far more of the relevant posts), then search passages of the '
         "most relevant posts for evidence. For specific questions search passages directly. "
-        "Put exact phrases in double quotes. Keep each post's title and URL for the further-reading list "
-        "at the end of the answer; don't name posts in the answer's text.\n"
+        "Put exact phrases in double quotes. Keep each post's title and URL: an advice write-up lists "
+        "them only in a further-reading list at the end and doesn't name posts in its text; a quick "
+        "lookup that asks for a post names it.\n"
         f"Arguments: query (required), limit (1-{max_limit}, default {default_limit}), category (one or "
         "more category names), since / until (YYYY-MM-DD, inclusive), kind (all | passages | summaries), "
         "source (one or more newsletter ids; leave it out to search every newsletter)."
