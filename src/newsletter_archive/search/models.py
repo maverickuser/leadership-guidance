@@ -10,6 +10,7 @@ from typing import Any
 class Section:
     heading: str | None
     text: str  # paragraphs separated by blank lines
+    parents: tuple[str, ...] = ()  # the headings it sits under, outermost first
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,10 @@ class Post:
             title=d["title"],
             url=d["url"],
             status=d["status"],
-            sections=tuple(Section(s.get("heading"), s["text"]) for s in d.get("sections", [])),
+            sections=tuple(
+                Section(s.get("heading"), s["text"], tuple(s.get("parents") or ()))
+                for s in d.get("sections", [])
+            ),
             subtitle=d.get("subtitle"),
             author=d.get("author"),
             published_date=d.get("published_date"),

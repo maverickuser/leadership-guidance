@@ -95,3 +95,17 @@ def test_model_argument_overrides_the_configured_model():
     """A run writing the live Gemini version keeps Gemini fingerprints while the config names a local model."""
     configured_local = replace(SEARCH, embedding_model=LOCAL)
     assert post_fingerprint(POST, SECTIONS, configured_local, "gemini-embedding-2") == fp()
+
+
+# --- parent headings (improve-passage-preparation) ---------------------------------------------
+
+
+def test_parents_do_not_change_the_fingerprint():
+    """Adding `parents` to the post files must not re-index anything."""
+    record = {**RECORD, "sections": [{**s, "parents": ["Above"]} for s in RECORD["sections"]]}
+    post = Post.from_record(record)
+    assert post.sections[1].parents == ("Above",) and POST.sections[1].parents == ()
+    assert fp(post, list(post.sections)) == fp()
+    # pinned from main before this change
+    local = post_fingerprint(post, list(post.sections), SEARCH, LOCAL)
+    assert local == "51c6dfe69851c37e5dd0bc4d7d603a785497d5aaafdf473ac6979ac41dd0dc2b"

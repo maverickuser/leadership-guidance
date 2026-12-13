@@ -30,8 +30,8 @@ from ..errors import ArchiveError
 from ..schema import validate_post
 from ..store import load_manifest
 from . import db
-from .boilerplate import LOSS_WARN_FRACTION, Boilerplate, find_boilerplate, merge_boilerplate
-from .chunking import Chunk, chunk_sections
+from .boilerplate import LOSS_WARN_FRACTION, Boilerplate, merge_boilerplate
+from .chunking import Chunk
 from .embeddings import (
     CachedEmbedder,
     EmbeddingCache,
@@ -44,7 +44,7 @@ from .embeddings import (
 )
 from .fingerprint import post_fingerprint
 from .gemini import CircuitOpenError, GeminiAuthError, GeminiError
-from .models import Post, Section
+from .models import Post
 from .planner import (
     MAX_ATTEMPTS,
     SUMMARY_EMBED_TOKENS,
@@ -56,6 +56,7 @@ from .planner import (
     Stored,
     make_plan,
 )
+from .prepare import boilerplate_by_source, split_passages
 from .summaries import (
     CachedSummarizer,
     SummaryCache,
@@ -378,17 +379,7 @@ class Indexer:
             report.failed[slug] = f"load: {problem}"
             if record:
                 self._record_failure(slug, "load", problem, "")  # the live index's counters only
-        # Per newsletter: a paragraph that repeats across one newsletter's posts is its
-        # boilerplate, and is never stripped from another newsletter's posts.
-        by_source: dict[str, dict[str, list[Section]]] = {}
-        for pid, p in posts.items():
-            by_source.setdefault(p.source, {})[pid] = list(p.sections)
-        per_source = {
-            src: find_boilerplate(
-                group, min_posts=self.s.boilerplate_min_posts, similarity=self.s.boilerplate_similarity
-            )
-            for src, group in sorted(by_source.items())
-        }
+        per_source = boilerplate_by_source(posts, self.s)
         boilerplate = merge_boilerplate(per_source.values())
         chosen = list(posts)[:limit] if limit else list(posts)
         report.limited = len(chosen) < len(posts)
@@ -463,7 +454,7 @@ class Indexer:
         return out
 
     def _chunks(self, p: Prepared) -> list[Chunk]:
-        return chunk_sections(p.sections, self.s.chunk_words, self.s.chunk_overlap_words)
+        return split_passages(p.sections, self.s)
 
     def _inputs(self, p: Prepared, chunks: list[Chunk]) -> list[str]:
         passage = input_format(self.model).passage

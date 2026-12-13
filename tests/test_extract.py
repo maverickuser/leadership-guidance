@@ -284,3 +284,46 @@ def test_every_leading_intro_is_stripped_and_br_counts_as_space():
     body = BeautifulSoup(html, "lxml").section
     assert strip_boilerplate(body, ("Hello from the example letter", "Second intro")) == 4
     assert body.get_text().strip() == "Real."
+
+
+# spec: content-extraction / Heading-based sections (parents)
+def outline(html, walker):
+    cleaned = BeautifulSoup(f"<section>{html}</section>", "lxml").section
+    if walker == "soup":
+        sections = sections_from_soup(cleaned)
+    else:
+        sections = ex.sections_from_trafilatura(
+            ex._trafilatura_xml(f"<html><body><article>{cleaned}</article></body></html>")
+        )
+    return [(s.heading, s.parents) for s in sections]
+
+
+PARA = "<p>A paragraph with enough plain filler words to be kept by the extractor every time.</p>"
+
+
+@pytest.mark.parametrize("walker", ["soup", "trafilatura"])
+def test_sections_know_the_headings_above_them(walker):
+    html = (
+        f"{PARA}<h2>Why promotions stall</h2>{PARA}<h3>Example</h3>{PARA}<h3>Another</h3>{PARA}"
+        f"<h2>Running meetings</h2><h3>Agendas</h3>{PARA}<h4>Timing</h4>{PARA}<h2>Closing</h2>{PARA}"
+    )
+    assert outline(html, walker) == [
+        (None, []),
+        ("Why promotions stall", []),
+        ("Example", ["Why promotions stall"]),
+        ("Another", ["Why promotions stall"]),
+        ("Agendas", ["Running meetings"]),  # the h2 has no text of its own
+        ("Timing", ["Running meetings", "Agendas"]),
+        ("Closing", []),
+    ]
+
+
+def test_parents_with_skipped_and_out_of_order_levels():
+    html = f"<h4>Deep first</h4>{PARA}<h2>Top</h2>{PARA}<h4>Skips a level</h4>{PARA}<h3>Back up</h3>{PARA}<h3> </h3><h4>Under</h4>{PARA}"
+    assert outline(html, "soup") == [
+        ("Deep first", []),
+        ("Top", []),
+        ("Skips a level", ["Top"]),
+        ("Back up", ["Top"]),
+        ("Under", ["Top", "Back up"]),  # the blank h3 is not a heading
+    ]

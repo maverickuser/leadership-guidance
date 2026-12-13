@@ -234,3 +234,41 @@ def test_extract_needs_no_network(cfg, monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", no_net)
     m = seed(cfg, ["a"])
     assert run_extract(cfg, m).written == 1
+
+
+# spec: post-storage / File from before parent headings; Parent headings added, text unchanged
+def test_files_without_parents_stay_valid_and_are_rewritten_once(cfg):
+    m = seed(cfg, ["a"])
+    run_extract(cfg, m)
+    path = cfg.only_source().posts_dir / "a.json"
+    new = json.loads(path.read_text())
+    assert all(isinstance(s["parents"], list) for s in new["sections"])
+    old = json.loads(path.read_text())
+    for s in old["sections"]:
+        del s["parents"]
+    validate_post(old)
+    path.write_text(json.dumps(old))
+    assert run_extract(cfg, m, dry_run=True).would_write == ["a"]
+    assert run_extract(cfg, m).written == 1
+    assert json.loads(path.read_text()) == new  # same content_hash, parents added
+    again = run_extract(cfg, m)
+    assert (again.written, again.unchanged) == (0, 1)
+
+
+@pytest.mark.parametrize("field, value", [("heading", "Other"), ("level", 5), ("parents", ["Other"])])
+def test_a_changed_outline_rewrites(cfg, field, value):
+    m = seed(cfg, ["a"])
+    run_extract(cfg, m)
+    path = cfg.only_source().posts_dir / "a.json"
+    saved = json.loads(path.read_text())
+    saved["sections"][-1][field] = value
+    path.write_text(json.dumps(saved))
+    assert run_extract(cfg, m).written == 1
+
+
+def test_damaged_sections_are_rewritten(cfg):
+    m = seed(cfg, ["a"])
+    run_extract(cfg, m)
+    path = cfg.only_source().posts_dir / "a.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "sections": None}))
+    assert run_extract(cfg, m).written == 1

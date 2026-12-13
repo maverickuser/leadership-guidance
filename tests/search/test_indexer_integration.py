@@ -537,3 +537,16 @@ def test_report_lines_cover_every_section():
     assert "days ago" in text and "Stuck: b" in text
     assert utc_age("not a date") == "not a date"
     assert utc_age("2999-01-01T00:00:00Z").endswith("hours ago")
+
+
+# openspec improve-passage-preparation: adding parent headings to the files re-indexes nothing
+def test_parent_headings_leave_the_index_unchanged(cfg, conn):
+    recs = [record(f"p{i}", i) for i in range(3)]
+    write_archive(cfg, recs)
+    assert len(run(cfg, conn)[0].indexed) == 3
+    for r in recs:
+        for s in r["sections"]:
+            s["parents"] = ["Above"] if s["level"] > 1 else []
+    write_archive(cfg, recs)
+    report, emb, summ, _ = run(cfg, conn)
+    assert (report.unchanged, report.indexed) == (3, []) and emb.batches == [] and summ.calls == []

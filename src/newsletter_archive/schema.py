@@ -59,6 +59,8 @@ POST_SCHEMA: dict[str, Any] = {
                     "heading": {"type": ["string", "null"]},
                     "level": {"type": "integer", "minimum": 0, "maximum": 6},
                     "text": {"type": "string", "minLength": 1},
+                    # optional: files written before it existed stay valid (read as no parents)
+                    "parents": {"type": "array", "items": {"type": "string", "minLength": 1}},
                 },
             },
         },

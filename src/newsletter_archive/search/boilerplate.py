@@ -13,7 +13,7 @@ import hashlib
 import logging
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -126,7 +126,7 @@ class Boilerplate:
                 else:
                     kept.append(para)
             if kept:
-                out.append(Section(sec.heading, "\n\n".join(kept)))
+                out.append(replace(sec, text="\n\n".join(kept)))
         result = CleanResult(out, removed, removed_words, total)
         if warn and result.loss_fraction > LOSS_WARN_FRACTION:
             log.warning(

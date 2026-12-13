@@ -166,15 +166,23 @@ class ExtractResult:
     would_write: list[str] = field(default_factory=list)
 
 
-def _stored_fields(path: Path) -> tuple[object, object]:
-    """(categories, status) of a saved post file, or (None, None) if it can't be read."""
+def _outline(sections: object) -> object:
+    """Each section's heading, level and parents. ``parents`` is None in files written before it
+    existed, so they never match a new record and are rewritten once."""
+    if not isinstance(sections, list):
+        return None
+    return [(s.get("heading"), s.get("level"), s.get("parents")) for s in sections if isinstance(s, dict)]
+
+
+def _stored_fields(path: Path) -> tuple[object, object, object]:
+    """(categories, status, section outline) of a saved post file; all None if it can't be read."""
     try:
         stored = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return None, None
+        return None, None, None
     if not isinstance(stored, dict):
-        return None, None
-    return stored.get("categories"), stored.get("status")
+        return None, None, None
+    return stored.get("categories"), stored.get("status"), _outline(stored.get("sections"))
 
 
 def run_extract(
@@ -219,7 +227,8 @@ def run_extract(
             not refresh
             and post_path.exists()
             and entry.content_hash == record["content_hash"]
-            and _stored_fields(post_path) == (record["categories"], record["status"])
+            and _stored_fields(post_path)
+            == (record["categories"], record["status"], _outline(record["sections"]))
         )
         status = record["status"]
         if status == "partial":

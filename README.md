@@ -197,7 +197,11 @@ Each `<id>/posts/{slug}.json` (schema version 2):
   "categories": ["Example Category"],
   "word_count": 2000,
   "summary": "…",
-  "sections": [{"heading": null, "level": 0, "text": "…"}, {"heading": "First heading", "level": 2, "text": "…"}],
+  "sections": [
+    {"heading": null, "level": 0, "text": "…", "parents": []},
+    {"heading": "First heading", "level": 2, "text": "…", "parents": []},
+    {"heading": "A smaller heading", "level": 3, "text": "…", "parents": ["First heading"]}
+  ],
   "text": "…",
   "links": [{"text": "…", "url": "https://…"}],
   "content_hash": "sha256 of text",
@@ -207,6 +211,7 @@ Each `<id>/posts/{slug}.json` (schema version 2):
 ```
 
 - `text` is always the `sections` texts joined with blank lines.
+- `parents` lists the headings a section sits under, outermost first, including headings with no text of their own. Files saved before it was added stay valid; the next `archive extract` rewrites them once.
 - Images, captions, comments, share/subscribe/related boxes and the standard "Welcome to my newsletter!" intro are removed.
 - A post file is rewritten only when its text or categories change.
 
