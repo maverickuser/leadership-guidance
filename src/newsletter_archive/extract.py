@@ -138,6 +138,8 @@ def clean_body(body: Tag, extra_prefixes: tuple[str, ...] = (), remove: str = RE
     for el in copy.find_all(True):
         for name in ("alt", "title"):
             el.attrs.pop(name, None)
+    for el in copy.select("sup, a.footnote-anchor"):  # "energy<sup>1</sup>" is not the word "energy1"
+        el.insert_before(" ")
     strip_boilerplate(copy, extra_prefixes)
     return copy
 
@@ -175,6 +177,8 @@ BREAK_TAGS = frozenset(
     [
         *("lb", "list", "item", "quote", "row", "cell", "head"),
         *("br", "ul", "ol", "li", "blockquote", "tr", "td", "th", "table", "p", "div", "section"),
+        *("dl", "dt", "dd", "details", "summary", "figure", "figcaption", "caption", "article"),
+        *("aside", "header", "footer", "main", "nav", "address", "thead", "tbody", "tfoot"),
         *("h1", "h2", "h3", "h4", "h5", "h6", "pre", "hr"),
     ]
 )

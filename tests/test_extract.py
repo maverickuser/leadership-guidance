@@ -410,3 +410,24 @@ def test_the_quality_report_detector_agrees():
     assert joined_words(["One", "ends.Two", "starts.", "ParentChild"], page.words) == 2
     for walker in ("soup", "trafilatura"):
         assert joined_words(body_text(f"{PARA}{html}{PARA}", walker).split(), page.words) == 0
+
+
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        ("<dl><dt>Term</dt><dd>Meaning</dd></dl>", "Term Meaning"),
+        ("<details><summary>Question</summary>Answer here</details>", "Question Answer here"),
+        ("<div><header>Top</header><footer>Bottom</footer></div>", "Top Bottom"),
+    ],
+)
+def test_less_common_blocks_stay_apart_in_the_fallback(html, expected):
+    assert expected in body_text(html, "soup")
+
+
+@pytest.mark.parametrize("walker", ["soup", "trafilatura"])
+@pytest.mark.parametrize("marker", ["<sup>1</sup>", "<a class='footnote-anchor' href='#f'>1</a>"])
+def test_a_footnote_marker_is_not_part_of_the_word(marker, walker):
+    cleaned = ex.clean_body(
+        BeautifulSoup(f"<section>{PARA}<p>Use energy{marker} well.</p></section>", "lxml").section
+    )
+    assert "Use energy 1 well." in body_text(cleaned.decode_contents(), walker)
