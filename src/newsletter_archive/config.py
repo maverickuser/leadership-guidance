@@ -128,6 +128,9 @@ class SearchConfig:
     boilerplate_similarity: float = 0.8
     chunk_words: int = 300
     chunk_overlap_words: int = 50
+    # true: passages carry the headings above them ("Running meetings > Agendas") in keyword and
+    # semantic search, and a merged section's heading stays in the text. Results show the same heading.
+    heading_path: bool = False
     # Sections whose heading (or a heading above them) is in this list aren't indexed, e.g.
     # timestamps. Whole headings, ignoring case, accents and punctuation.
     skip_headings: tuple[str, ...] = ()

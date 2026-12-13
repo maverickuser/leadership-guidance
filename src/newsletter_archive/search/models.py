@@ -12,6 +12,11 @@ class Section:
     text: str  # paragraphs separated by blank lines
     parents: tuple[str, ...] = ()  # the headings it sits under, outermost first
 
+    @property
+    def path(self) -> tuple[str, ...]:
+        """The headings above it, then its own."""
+        return (*self.parents, self.heading) if self.heading else self.parents
+
 
 @dataclass(frozen=True)
 class Post:
@@ -29,6 +34,7 @@ class Post:
     word_count: int = 0
     fetched_at: str | None = None
     source: str = ""  # the newsletter's id (config `sources:`)
+    parents_known: bool = True  # False: the file is from before sections recorded `parents`
 
     @classmethod
     def from_record(cls, d: dict[str, Any]) -> Post:
@@ -49,4 +55,5 @@ class Post:
             word_count=int(d.get("word_count") or 0),
             fetched_at=d.get("fetched_at"),
             source=d.get("source") or "",
+            parents_known=all("parents" in s for s in d.get("sections", [])),
         )

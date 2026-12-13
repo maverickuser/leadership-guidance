@@ -1,7 +1,9 @@
 """Split a cleaned post into passages for search (pure; no I/O).
 
 1. Sections under ``MIN_SECTION_WORDS`` are merged into the next section (or the previous
-   one when last). The merged passage keeps the first section's heading.
+   one when last). The merged passage keeps the first section's heading. With
+   ``heading_path`` on, a later section's own heading stays as a line in front of its text, and
+   each passage carries the path of the section it starts in.
 2. Each section is packed greedily into windows of at most ``chunk_words`` words: whole
    paragraphs while they fit, then whole sentences, and a single over-long sentence is split
    by words.
@@ -11,13 +13,15 @@
    words, so with its title and heading it always fits one embedding input (``MAX_EMBED_CHARS``)
    and is never truncated by the API.
 
-Any change to the output for the same input must bump ``CHUNKER_VERSION``
-(``search/versions.py``); golden tests enforce this.
+Any change to the output for the same input must bump ``CHUNKER_VERSION``, or
+``HEADING_PATH_VERSION`` when only the ``heading_path`` output changes (``search/versions.py``);
+golden tests enforce this.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .models import Section
@@ -36,6 +40,9 @@ class Chunk:
     text: str
     word_count: int
     overlap_words: int = 0
+    # With heading_path on: the headings above the section this passage starts in, then its own.
+    # After a merge that can be a later section than the one ``heading`` names.
+    path: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -47,30 +54,79 @@ class _Piece:
     para: int
 
 
-def merge_small_sections(sections: list[Section], min_words: int = MIN_SECTION_WORDS) -> list[Section]:
-    """Merge sections under ``min_words`` into the following one (the previous one if last)."""
-    out: list[Section] = []
-    pending: Section | None = None
+def heading_line(path: Sequence[str]) -> str:
+    """A heading path as one line: "Running meetings > Agendas"."""
+    return " > ".join(path)
+
+
+@dataclass(frozen=True)
+class _Group:
+    """Neighbouring sections that become one merged section."""
+
+    members: list[Section]
+    trailing: int = 0  # how many members at the end were too short and had nothing after them
+
+    def render(self, heading_path: bool) -> tuple[Section, list[tuple[int, tuple[str, ...]]]]:
+        """(the merged section, where each heading path starts as (paragraph index, path)).
+
+        It has the first member's heading; an untitled intro takes the next one. With
+        ``heading_path``, every later member whose path differs from the one before it gets a
+        line in front of its text: its path, less the leading headings the one before shares.
+        """
+        own = self.members[: len(self.members) - self.trailing]
+        title = next((i for i, s in enumerate(own) if s.heading is not None), None)
+        head = self.members[title] if title is not None else Section(None, "")
+        blocks: list[str] = []
+        starts: list[tuple[int, tuple[str, ...]]] = [(0, head.path)]
+        count, shown = 0, head.path
+        for i, sec in enumerate(self.members):
+            if heading_path and sec.path not in ((), shown) and (title is None or i > title):
+                shared = 0
+                for a, b in zip(shown, sec.path[:-1], strict=False):
+                    if a != b:
+                        break
+                    shared += 1
+                blocks.append(heading_line(sec.path[shared:]))
+                starts.append((count, sec.path))
+                count, shown = count + 1, sec.path
+            blocks.append(sec.text)
+            count += len(paragraphs(sec.text))
+        return Section(head.heading, "\n\n".join(blocks), head.parents), starts
+
+
+def _group_small_sections(sections: Sequence[Section], min_words: int) -> list[_Group]:
+    """Sections under ``min_words`` grouped with the following one (the previous one if last).
+    Only the sections' own words count, so ``heading_path`` never changes what merges."""
+    out: list[_Group] = []
+    pending: list[Section] = []
     for sec in sections:
         if not sec.text.strip():
             continue
-        if pending is not None:
-            sec = Section(
-                pending.heading if pending.heading is not None else sec.heading,
-                pending.text + "\n\n" + sec.text,
-            )
-            pending = None
-        if word_count(sec.text) < min_words:
-            pending = sec
-        else:
-            out.append(sec)
-    if pending is not None:
-        if out:
-            last = out.pop()
-            out.append(Section(last.heading, last.text + "\n\n" + pending.text))
-        else:
-            out.append(pending)
+        pending.append(sec)
+        if sum(word_count(s.text) for s in pending) >= min_words:
+            out.append(_Group(pending))
+            pending = []
+    if pending and out:
+        out[-1] = _Group([*out[-1].members, *pending], trailing=len(pending))
+    elif pending:
+        out.append(_Group(pending))
     return out
+
+
+def merge_small_sections(
+    sections: Sequence[Section], min_words: int = MIN_SECTION_WORDS, *, heading_path: bool = False
+) -> list[Section]:
+    """Merge sections under ``min_words`` into the following one (the previous one if last)."""
+    return [g.render(heading_path)[0] for g in _group_small_sections(sections, min_words)]
+
+
+def heading_path_matters(sections: Sequence[Section]) -> bool:
+    """Whether ``heading_path`` changes this post's passages: a section sits under another
+    heading, or a merge would hide one."""
+    if any(s.parents for s in sections):
+        return True
+    plain, full = (merge_small_sections(sections, heading_path=on) for on in (False, True))
+    return [s.text for s in plain] != [s.text for s in full]
 
 
 def _pieces(section_text: str, limit: int) -> list[list[_Piece]]:
@@ -141,6 +197,20 @@ def _pack(section_text: str, limit: int, overlap_words: int) -> list[tuple[list[
     return windows
 
 
+def _solid(text: str) -> int:
+    """Characters that aren't whitespace: a position that survives re-joining the text."""
+    return sum(len(w) for w in text.split())
+
+
+def _paragraph_at(pieces: list[_Piece], offset: int) -> int:
+    """The paragraph holding the non-whitespace character at ``offset``."""
+    for piece in pieces:
+        offset -= _solid(piece.text)
+        if offset < 0:
+            return piece.para
+    return pieces[-1].para
+
+
 _TOKEN_RE = re.compile(r"\S+|\s+")
 
 
@@ -166,21 +236,34 @@ def _token_guard(text: str, limit: int = MAX_PASSAGE_CHARS) -> list[str]:
     return parts
 
 
-def chunk_sections(sections: list[Section], chunk_words: int = 300, overlap_words: int = 50) -> list[Chunk]:
+def chunk_sections(
+    sections: Sequence[Section],
+    chunk_words: int = 300,
+    overlap_words: int = 50,
+    *,
+    heading_path: bool = False,
+) -> list[Chunk]:
     """Passages for one cleaned post, numbered from 0 in reading order."""
     if chunk_words <= 0 or not 0 <= overlap_words < chunk_words:
         raise ValueError("need chunk_words > 0 and 0 <= overlap_words < chunk_words")
     chunks: list[Chunk] = []
-    for sec in merge_small_sections(sections):
+    for group in _group_small_sections(sections, MIN_SECTION_WORDS):
+        sec, starts = group.render(heading_path)
         for pieces, overlap_count in _pack(sec.text, chunk_words, overlap_words):
             text = _render(pieces)
             overlap = sum(p.words for p in pieces[:overlap_count])
             parts = _token_guard(text)
             if len(parts) > 1 and overlap_count:
                 # Splitting an oversized window: drop its overlap so no part is only a repeat.
-                parts = _token_guard(_render(pieces[overlap_count:]))
+                pieces, overlap_count = pieces[overlap_count:], 0
+                parts = _token_guard(_render(pieces))
                 overlap = 0
+            done = sum(_solid(p.text) for p in pieces[:overlap_count])  # where the new text starts
             for i, part in enumerate(parts):
+                # the section this passage's new text starts in, not the first one merged into it
+                para = _paragraph_at(pieces, done)
+                path = next(p for start, p in reversed(starts) if start <= para)
+                done = sum(_solid(p) for p in parts[: i + 1])
                 chunks.append(
                     Chunk(
                         n=len(chunks),
@@ -188,6 +271,7 @@ def chunk_sections(sections: list[Section], chunk_words: int = 300, overlap_word
                         text=part,
                         word_count=word_count(part),
                         overlap_words=overlap if i == 0 else 0,
+                        path=path if heading_path else (),
                     )
                 )
     return chunks

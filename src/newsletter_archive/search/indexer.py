@@ -31,7 +31,7 @@ from ..schema import validate_post
 from ..store import load_manifest
 from . import db
 from .boilerplate import LOSS_WARN_FRACTION, Boilerplate, merge_boilerplate
-from .chunking import Chunk
+from .chunking import Chunk, heading_line
 from .embeddings import (
     CachedEmbedder,
     EmbeddingCache,
@@ -56,7 +56,7 @@ from .planner import (
     Stored,
     make_plan,
 )
-from .prepare import boilerplate_by_source, matching_sections, split_passages
+from .prepare import boilerplate_by_source, fit_path, matching_sections, split_passages
 from .summaries import (
     CachedSummarizer,
     SummaryCache,
@@ -136,6 +136,7 @@ class IndexReport:
     boilerplate_paragraphs: int = 0
     heavy_loss: list[str] = field(default_factory=list)
     sections_skipped: int = 0  # under a heading in search.skip_headings
+    no_parents: int = 0  # posts whose file has no parent headings yet, with heading_path on
     all_skipped: list[str] = field(default_factory=list)  # every section matched: indexed in full
     passages: int = 0
     summaries: int = 0
@@ -195,6 +196,11 @@ class IndexReport:
             out.append(f"Warning: boilerplate filter removed over 20% of {post_id}")
         if self.sections_skipped:
             out.append(f"Sections left out by search.skip_headings: {self.sections_skipped}")
+        if self.no_parents:
+            out.append(
+                f"{self.no_parents} posts have no parent headings yet, so search.heading_path has only "
+                "their own headings to use; run `archive extract`, then index again"
+            )
         for post_id in self.all_skipped:
             out.append(
                 f"Warning: every section of {post_id} is on search.skip_headings; it is indexed in full"
@@ -405,6 +411,7 @@ class Indexer:
                 report.all_skipped.append(pid)  # nothing would be left: index it in full
                 skipped = ()
             report.sections_skipped += len(skipped)
+            report.no_parents += self.s.heading_path and not post.parents_known
             fp = post_fingerprint(post, cleaned.sections, self.s, skipped=skipped)
             prepared[pid] = Prepared(post, cleaned.sections, fp, cleaned.loss_fraction, skipped)
         fetched = {pid: p.fetched_at for pid, p in posts.items()}
@@ -472,7 +479,14 @@ class Indexer:
 
     def _inputs(self, p: Prepared, chunks: list[Chunk]) -> list[str]:
         passage = input_format(self.model).passage
-        return [passage(p.post.title, c.heading, c.text) for c in chunks]
+        title = p.post.title
+        return [
+            passage(title, fit_path(title, c.path, c.text) if self.s.heading_path else c.heading, c.text)
+            for c in chunks
+        ]
+
+    def _search_heading(self, c: Chunk) -> str | None:
+        return heading_line(c.path) if self.s.heading_path else c.heading
 
     def _subtitle(self, p: Prepared) -> str | None:
         """The subtitle to search with the summary row, when search.index_subtitle is on."""
@@ -735,7 +749,9 @@ class Indexer:
             )
         schema = sql.Identifier(gen.schema)
         rows = [
-            self._passage_row(p, f"{p.post.id}#{c.n}", "passage", c.n, c.heading, c.text, t, v, c.heading)
+            self._passage_row(
+                p, f"{p.post.id}#{c.n}", "passage", c.n, c.heading, c.text, t, v, self._search_heading(c)
+            )
             for c, t, v in zip(chunks, texts, vectors, strict=False)  # lengths checked above
         ]
         if summary is not None:

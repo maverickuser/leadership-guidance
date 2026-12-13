@@ -1,11 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: Heading paths
-When `search.heading_path` is true (default false), each passage SHALL carry its heading path: its section's parent headings, outermost first, then its own heading. The path SHALL be embedded with the passage in place of the heading alone, and SHALL be matched by keyword search with the section heading's weight. The re-ranker's input and the heading shown in results SHALL stay the section's own heading. A path too long for the embedding input SHALL lose its outermost headings first, never the passage text.
+When `search.heading_path` is true (default false), each passage SHALL carry its heading path: its section's parent headings, outermost first, then its own heading. When sections were merged, that is the section the passage starts in. The path SHALL be embedded with the passage in place of the heading alone, and SHALL be matched by keyword search with the section heading's weight. The re-ranker's input and the heading shown in results SHALL stay the section's own heading. A path too long for the embedding input SHALL lose its outermost headings first, never the passage text.
 
 #### Scenario: Found by a parent heading
 - **WHEN** `heading_path` is on and a passage sits in "Agendas" under "Running meetings", without the word "meetings" in its text
 - **THEN** a keyword search for "meetings" matches it, and the result still shows the heading "Agendas"
+
+#### Scenario: Long section after a short one
+- **WHEN** `heading_path` is on and a 15-word section "Pay" is merged into a 750-word section "Bonuses"
+- **THEN** the passages after the first carry the path of "Bonuses"
 
 #### Scenario: Setting off
 - **WHEN** `heading_path` is off

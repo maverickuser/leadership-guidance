@@ -634,3 +634,25 @@ def test_the_dry_run_counts_summaries_embedded_again_for_a_subtitle(cfg, conn):
     run(on, conn, summarizer=summarizer)
     again = run(small_config(on, chunk_overlap_words=49), conn, IndexOptions(dry_run=True))[0].estimate
     assert again.summaries_to_embed == 0
+
+
+# openspec improve-passage-preparation: Heading paths
+def test_heading_path_reaches_keyword_text_and_embeddings_but_not_the_heading(cfg, conn):
+    recs = [record("nested", 1), record("flat", 2), record("old-file", 3)]
+    for r in recs[:2]:
+        for s in r["sections"]:
+            s["parents"] = []
+    recs[0]["sections"][1]["parents"] = ["Running meetings"]
+    write_archive(cfg, recs)
+    run(cfg, conn)
+    sql = "SELECT passage_id, heading, search_heading, body FROM idx_g1.passages"
+    before = {r[0]: r for r in rows(conn, sql)}
+    report, emb, summ, _ = run(small_config(cfg, heading_path=True), conn)
+    assert report.indexed == ["main/nested"] and summ.calls == []
+    assert "1 posts have no parent headings yet" in "\n".join(report.lines())
+    after = {r[0]: r for r in rows(conn, sql)}
+    [changed] = [k for k in after if after[k] != before[k]]
+    assert after[changed][1:3] == ("Part 0", "Running meetings > Part 0")
+    assert before[changed][1:3] == ("Part 0", "Part 0") and after[changed][3] == before[changed][3]
+    sent = [t for b in emb.batches for t in b]
+    assert len(sent) == 1 and "Running meetings > Part 0\n" in sent[0]

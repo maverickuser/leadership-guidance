@@ -6,8 +6,15 @@ from dataclasses import replace
 
 from newsletter_archive.config import SearchConfig
 from newsletter_archive.search.chunking import chunk_sections
+from newsletter_archive.search.embeddings import check_input, passage_input
 from newsletter_archive.search.models import Post, Section
-from newsletter_archive.search.prepare import boilerplate_by_source, matching_sections, split_passages
+from newsletter_archive.search.prepare import (
+    boilerplate_by_source,
+    fit_path,
+    matching_sections,
+    split_passages,
+)
+from newsletter_archive.search.text import MAX_PASSAGE_CHARS
 
 from .archive import INTRO, record
 
@@ -54,3 +61,24 @@ def test_sections_under_a_listed_heading_are_matched():
     ]
     assert matching_sections(sections, ("Timestamps", "references")) == (1, 3, 4)
     assert matching_sections(sections, ()) == ()
+
+
+# spec: Heading paths (a path too long for the embedding input)
+def test_a_long_path_loses_its_outermost_headings_first():
+    assert fit_path("Title", ("Running meetings", "Agendas"), "Text.") == "Running meetings > Agendas"
+    assert fit_path("Title", (), "Text.") == ""
+    long = ("a" * 600, "b" * 600, "c" * 300)
+    assert fit_path("Title", long, "Text.") == f"{'b' * 600} > {'c' * 300}"
+    assert fit_path("Title", ("a" * 10, "b" * 2000), "Text.") == "b" * 975  # cut only as a last resort
+    assert fit_path("t" * 2000, ("a",), "Text.") == ""
+    for title in ("Title", "t" * 900):
+        body = "x" * MAX_PASSAGE_CHARS
+        check_input(passage_input(title, fit_path(title, long, body), body))
+
+
+def test_a_very_long_passage_keeps_only_its_own_heading():
+    """Its embedding input is the same as without paths, so switching them on can't push it over
+    the local model's token limit."""
+    path = ("Running meetings", "Agendas")
+    assert fit_path("Title", path, "x" * 4001) == "Agendas"
+    assert fit_path("Title", path, "x" * 4000) == "Running meetings > Agendas"
