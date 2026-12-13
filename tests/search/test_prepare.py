@@ -65,11 +65,20 @@ def test_sections_under_a_listed_heading_are_matched():
 
 # spec: Heading paths (a path too long for the embedding input)
 def test_a_long_path_loses_its_outermost_headings_first():
-    assert fit_path("Title", ("Running meetings", "Agendas")) == "Running meetings > Agendas"
-    assert fit_path("Title", ()) == ""
+    assert fit_path("Title", ("Running meetings", "Agendas"), "Text.") == "Running meetings > Agendas"
+    assert fit_path("Title", (), "Text.") == ""
     long = ("a" * 600, "b" * 600, "c" * 300)
-    assert fit_path("Title", long) == f"{'b' * 600} > {'c' * 300}"
-    assert fit_path("Title", ("a" * 10, "b" * 2000)) == "b" * 975  # cut only as a last resort
-    assert fit_path("t" * 2000, ("a",)) == ""
+    assert fit_path("Title", long, "Text.") == f"{'b' * 600} > {'c' * 300}"
+    assert fit_path("Title", ("a" * 10, "b" * 2000), "Text.") == "b" * 975  # cut only as a last resort
+    assert fit_path("t" * 2000, ("a",), "Text.") == ""
     for title in ("Title", "t" * 900):
-        check_input(passage_input(title, fit_path(title, long), "x" * MAX_PASSAGE_CHARS))
+        body = "x" * MAX_PASSAGE_CHARS
+        check_input(passage_input(title, fit_path(title, long, body), body))
+
+
+def test_a_very_long_passage_keeps_only_its_own_heading():
+    """Its embedding input is the same as without paths, so switching them on can't push it over
+    the local model's token limit."""
+    path = ("Running meetings", "Agendas")
+    assert fit_path("Title", path, "x" * 4001) == "Agendas"
+    assert fit_path("Title", path, "x" * 4000) == "Running meetings > Agendas"

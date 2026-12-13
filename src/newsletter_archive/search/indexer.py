@@ -481,7 +481,7 @@ class Indexer:
         passage = input_format(self.model).passage
         title = p.post.title
         return [
-            passage(title, fit_path(title, c.path) if self.s.heading_path else c.heading, c.text)
+            passage(title, fit_path(title, c.path, c.text) if self.s.heading_path else c.heading, c.text)
             for c in chunks
         ]
 

@@ -18,6 +18,9 @@ from .text import EMBED_PREFIX_CHARS, normalize_for_matching
 PREFIX_LABEL_CHARS = 20  # "title: … | text: …\\n" around the title and heading
 
 
+LONG_BODY_CHARS = 4000  # about twice a full 300-word passage: only lists of links get here
+
+
 def boilerplate_by_source(posts: Mapping[str, Post], search: SearchConfig) -> dict[str, Boilerplate]:
     """Each newsletter's own boilerplate: a paragraph that repeats across one newsletter's
     posts is never stripped from another newsletter's posts."""
@@ -50,10 +53,13 @@ def split_passages(clean_sections: Sequence[Section], search: SearchConfig) -> l
     )
 
 
-def fit_path(title: str, path: Sequence[str]) -> str:
+def fit_path(title: str, path: Sequence[str], body: str) -> str:
     """The heading path as it is embedded. If it doesn't fit beside the title it loses its
     outermost headings first, and is cut only when the last one is still too long, so the
-    passage text always fits."""
+    passage text always fits. A very long passage keeps just its own heading, as without paths:
+    it may be close to the local model's token limit, where a longer path would make it fail."""
+    if len(body) > LONG_BODY_CHARS:
+        path = path[-1:]
     room = max(0, EMBED_PREFIX_CHARS - PREFIX_LABEL_CHARS - len(title))
     while len(path) > 1 and len(heading_line(path)) > room:
         path = path[1:]

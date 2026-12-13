@@ -94,12 +94,13 @@ def chunk_sections(sections, chunk_words=300, overlap_words=50, *, heading_path=
   - When sections merge, the shown heading is the first one's (the next one's if the first has none, with no line added), as today.
   - Each later section's text starts with a paragraph holding its path, minus the leading headings it shares with the section before it. After "Pay > Bonuses", a merged "Pay > Equity" adds the line "Equity", and "Hiring > Loops" adds "Hiring > Loops". A section with the same path as the one before adds nothing.
   - A passage's path is that of the section its new text starts in, so later passages of a long section keep their real headings even when a short section was merged in front.
+  - A passage over 4,000 characters (a list of links) is embedded with only its own heading, as today, so a longer path can't push it over the local model's 2,048-token limit.
   - That line is an ordinary paragraph for packing, so it counts towards `chunk_words`.
 - `versions.py` gains `HEADING_PATH_VERSION = 1`. New golden files pin the output with the path on.
 
 ## 7. Indexer and fingerprint (`search/indexer.py`, `search/fingerprint.py`, `search/embeddings.py`)
 
-- **Embedding input:** `_inputs` passes `fit_path(title, chunk.path)` as the heading argument of the existing `input_format(model).passage`, when the path is on. The formats themselves don't change.
+- **Embedding input:** `_inputs` passes `fit_path(title, chunk.path, chunk.text)` as the heading argument of the existing `input_format(model).passage`, when the path is on. The formats themselves don't change.
 - **Rows:** `_passage_row` gains `search_heading: str | None`, the text to fold into that column. Passages pass the path or the heading; summaries pass the subtitle or `None`. The `heading` column is unchanged.
 - **Subtitle:** `_summary_text(p, summary)` returns `summary` or `subtitle + "\n" + summary`, and feeds only the embedding input. Both writers (`_write_post` and `_write_summary`) and the summary-only path use it, so they can't differ.
 - **Fingerprint:** `fingerprint_payload` adds a key only when it changes this post's rows:

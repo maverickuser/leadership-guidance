@@ -197,6 +197,20 @@ def _pack(section_text: str, limit: int, overlap_words: int) -> list[tuple[list[
     return windows
 
 
+def _solid(text: str) -> int:
+    """Characters that aren't whitespace: a position that survives re-joining the text."""
+    return sum(len(w) for w in text.split())
+
+
+def _paragraph_at(pieces: list[_Piece], offset: int) -> int:
+    """The paragraph holding the non-whitespace character at ``offset``."""
+    for piece in pieces:
+        offset -= _solid(piece.text)
+        if offset < 0:
+            return piece.para
+    return pieces[-1].para
+
+
 _TOKEN_RE = re.compile(r"\S+|\s+")
 
 
@@ -236,17 +250,20 @@ def chunk_sections(
     for group in _group_small_sections(sections, MIN_SECTION_WORDS):
         sec, starts = group.render(heading_path)
         for pieces, overlap_count in _pack(sec.text, chunk_words, overlap_words):
-            # the section this passage's new text starts in, not the first one merged into it
-            first_new = pieces[overlap_count].para
-            path = next(p for start, p in reversed(starts) if start <= first_new)
             text = _render(pieces)
             overlap = sum(p.words for p in pieces[:overlap_count])
             parts = _token_guard(text)
             if len(parts) > 1 and overlap_count:
                 # Splitting an oversized window: drop its overlap so no part is only a repeat.
-                parts = _token_guard(_render(pieces[overlap_count:]))
+                pieces, overlap_count = pieces[overlap_count:], 0
+                parts = _token_guard(_render(pieces))
                 overlap = 0
+            done = sum(_solid(p.text) for p in pieces[:overlap_count])  # where the new text starts
             for i, part in enumerate(parts):
+                # the section this passage's new text starts in, not the first one merged into it
+                para = _paragraph_at(pieces, done)
+                path = next(p for start, p in reversed(starts) if start <= para)
+                done = sum(_solid(p) for p in parts[: i + 1])
                 chunks.append(
                     Chunk(
                         n=len(chunks),

@@ -257,6 +257,18 @@ def test_later_passages_carry_the_section_they_start_in():
     assert chunks[2].text.endswith("End\n\nShort end.")
 
 
+def test_an_oversized_window_gives_each_part_its_own_path():
+    links = " ".join("https://example.com/" + "x" * 380 for _ in range(18))  # short in words only
+    long = paragraph(random.Random(12), 250)
+    sections = [Section("Links", links), Section("Loops", long, ("Hiring",))]
+    chunks = chunk_sections(sections, heading_path=True)
+    assert len(chunks) > 1 and all(len(c.text) <= LIMIT for c in chunks)
+    assert chunks[0].path == ("Links",) and chunks[-1].text.endswith(long.split()[-1])
+    for c in chunks:
+        starts_in_links = c.text.startswith("https://")
+        assert c.path == (("Links",) if starts_in_links else ("Hiring", "Loops"))
+
+
 def test_repeated_headings_are_all_kept():
     sections = [Section(h, f"Text {i}.") for i, h in enumerate(["Q", "A", "Q", "A"])]
     assert _texts(sections, heading_path=True) == [
