@@ -19,6 +19,8 @@ combined-stage recall@10 (with summaries) with the live one's, in points (0-100)
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import math
 import statistics
@@ -34,7 +36,7 @@ import psycopg
 import yaml
 from psycopg import sql
 
-from ..config import Config
+from ..config import Config, SearchConfig
 from ..errors import ArchiveError
 from . import db
 from .service import MAX_QUERY_CHARS, QueryEmbedder, Scorer, SearchRequest, SearchService
@@ -46,6 +48,15 @@ RETURNED = "returned"  # the final results the agent receives (after the per-pos
 ROWS = (*STAGES, RETURNED)
 TYPES = ("local", "intent", "global", "multi-hop")
 K = 10
+MAX_QUOTE_CHARS = 300
+# Saved with every report, so a comparison can say what differed between two runs.
+RESULT_SETTINGS = (
+    "bm25_boosts", "fusion_weights", "candidates", "selection", "post_score", "rerank_posts",
+    "rerank_rows_per_post", "rerank_top", "reranker_model", "max_per_post", "source_min_score",
+)  # fmt: skip
+PREPARATION_SETTINGS = (  # what the index was built with, as far as the config says
+    "boilerplate_min_posts", "boilerplate_similarity", "chunk_words", "chunk_overlap_words",
+)  # fmt: skip
 CONTEXT_RULE_RECALL = 0.8  # lld §13: add contextual retrieval if local/intent recall@10 is below this
 
 
@@ -59,6 +70,13 @@ class Question:
     type: str
     question: str
     expected: tuple[str, ...]
+    quote: str | None = None  # a short piece of a post that answers it, for passage hit@10
+
+    def sha256(self) -> str:
+        """Identifies everything that affects the question's score, so two reports are compared
+        only when they asked the same thing and expected the same answer."""
+        parts = [self.type, self.question, sorted(self.expected), self.quote]
+        return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
 def load_questions(path: Path) -> list[Question]:
@@ -93,8 +111,15 @@ def load_questions(path: Path) -> list[Question]:
             raise EvalFileError(f"{where} ({qid}): the question is over {MAX_QUERY_CHARS} characters")
         if not isinstance(expected, list) or not expected or not all(isinstance(e, str) for e in expected):
             raise EvalFileError(f"{where} ({qid}): expected must be a non-empty list of post ids")
+        quote = q.get("quote")
+        if quote is not None:
+            if not isinstance(quote, str) or not quote.strip():
+                raise EvalFileError(f"{where} ({qid}): quote must be a non-empty piece of text")
+            quote = quote.strip()
+            if len(quote) > MAX_QUOTE_CHARS:
+                raise EvalFileError(f"{where} ({qid}): the quote is over {MAX_QUOTE_CHARS} characters")
         seen.add(qid)
-        out.append(Question(qid, str(qtype), text.strip(), tuple(dict.fromkeys(expected))))
+        out.append(Question(qid, str(qtype), text.strip(), tuple(dict.fromkeys(expected)), quote))
     return out
 
 
@@ -113,6 +138,13 @@ def recall_at(ranking: Sequence[str], expected: Sequence[str], k: int = K) -> fl
 def reciprocal_rank(ranking: Sequence[str], expected: Sequence[str]) -> float:
     wanted = set(expected)
     return next((1.0 / i for i, post in enumerate(ranking, start=1) if post in wanted), 0.0)
+
+
+def quote_found(quote: str, texts: Iterable[str]) -> bool:
+    """Whether any text contains the quote, ignoring all whitespace: a line break or a missing
+    space never decides a hit, so indexes that split or space a post differently compare fairly."""
+    wanted = "".join(quote.split())
+    return any(wanted in "".join(text.split()) for text in texts)
 
 
 # -- running -------------------------------------------------------------------------------------
@@ -135,6 +167,7 @@ class Outcome:
     returned_posts: int = 0  # distinct posts in the returned results
     found_by_combined: tuple[str, ...] = ()  # expected posts among the combined stage's top 10 posts
     unscored: tuple[str, ...] = ()  # of those, the ones with no row in the re-rank batch
+    passage_hit: bool | None = None  # a returned passage holds the quote; None without a quote
 
 
 def source_of(post_id: str) -> str:
@@ -155,6 +188,9 @@ class Report:
     rerank_top: int = 0
     selection: str = ""  # e.g. "rows (rerank_top 20)" or "posts (max, 15 posts x 2 rows)"
     unknown_expected: dict[str, list[str]] = field(default_factory=dict)  # question id -> post ids
+    posts: int | None = None  # posts and passages in the scored index version
+    passages: int | None = None
+    settings: dict[str, Any] = field(default_factory=dict)  # search settings that affect results
 
     def outcomes_for(self, summaries: bool, qtype: str | None = None) -> list[Outcome]:
         return [
@@ -169,6 +205,11 @@ class Report:
         if not rows:
             return None
         return statistics.fmean(r for r, _ in rows), statistics.fmean(m for _, m in rows), len(rows)
+
+    def passage_hits(self, summaries: bool, qtype: str | None = None) -> tuple[float, int] | None:
+        """(passage hit@10, questions with a quote), or None when no question has a quote."""
+        hits = [o.passage_hit for o in self.outcomes_for(summaries, qtype) if o.passage_hit is not None]
+        return (sum(hits) / len(hits), len(hits)) if hits else None
 
     def source_coverage(self) -> tuple[float, int] | None:
         """(share, questions) over questions whose expected posts span several newsletters: the
@@ -238,6 +279,15 @@ class Report:
                 sc = self.score(stage, True, t)
                 cells.append(f"{sc[0]:>9.2f}" if sc else f"{'n/a':>9}")
             out.append(f"  {stage:<10}{'':<34}{'  '.join(cells)}")
+        for summaries, label in ((True, "with summaries"), (False, "passages only")):
+            hit = self.passage_hits(summaries)
+            if hit is None:
+                continue
+            by_type = [(t, self.passage_hits(summaries, t)) for t in TYPES]
+            split = ", ".join(f"{t} {h[0]:.2f}" for t, h in by_type if h is not None)
+            out.append(
+                f"passage hit@{K} ({label}): {hit[0]:.2f} of {hit[1]} questions with a quote ({split})"
+            )
         seconds = sorted(o.seconds for o in self.outcomes)
         if seconds:
             p90 = seconds[max(0, math.ceil(0.9 * len(seconds)) - 1)]
@@ -290,9 +340,17 @@ class Report:
         def cell(sc: tuple[float, float, int] | None) -> dict[str, float] | None:
             return {"recall_at_10": round(sc[0], 4), "mrr": round(sc[1], 4), "n": sc[2]} if sc else None
 
+        def hit(summaries: bool) -> dict[str, float] | None:
+            h = self.passage_hits(summaries)
+            return {"passage_hit_at_10": round(h[0], 4), "n": h[1]} if h else None
+
         return {
             "generation": self.generation,
             "model": self.model,
+            "posts": self.posts,
+            "passages": self.passages,
+            "settings": self.settings,
+            "passage_hits": {"with_summaries": hit(True), "passages_only": hit(False)},
             "rerank_top": self.rerank_top,
             "selection": self.selection,
             "overall": {
@@ -307,7 +365,12 @@ class Report:
             "questions": [
                 {
                     "id": o.question.id,
+                    "type": o.question.type,
+                    "sha256": o.question.sha256(),
                     "summaries": o.summaries,
+                    "semantic": o.semantic,
+                    "reranked": o.reranked,
+                    "passage_hit": o.passage_hit,
                     "seconds": round(o.seconds, 2),
                     "scores": {st: {"recall_at_10": r, "rr": m} for st, (r, m) in o.scores.items()},
                     "missing": list(o.missing),
@@ -335,7 +398,7 @@ def evaluate(
         if s.selection == "posts"
         else f"rows (rerank_top {s.rerank_top})"
     )
-    report = Report(rerank_top=s.rerank_top, selection=selection)
+    report = Report(rerank_top=s.rerank_top, selection=selection, settings=result_settings(s))
     known: set[str] | None = None
     for q in questions:
         for summaries in variants:
@@ -347,7 +410,9 @@ def evaluate(
             seconds = clock() - started
             report.generation = resp.generation
             if known is None:
-                known = _known_posts(service, generation or _generation_of(service, resp.generation))
+                scored = generation or _generation_of(service, resp.generation)
+                known = _known_posts(service, scored)
+                report.posts, report.passages = len(known), _passage_count(service, scored)
             unknown = [e for e in q.expected if e not in known]
             if unknown:
                 report.unknown_expected[q.id] = unknown
@@ -400,6 +465,9 @@ def evaluate(
                 len({r.post.id for r in resp.results}),
                 found,
                 unscored,
+                quote_found(q.quote, [r.text for r in resp.results[:K] if r.kind == "passage"])
+                if q.quote
+                else None,
             )
             report.outcomes.append(outcome)
             if on_question:
@@ -418,6 +486,24 @@ def _known_posts(service: SearchService, generation: db.Generation) -> set[str]:
             sql.SQL("SELECT post_id FROM {}.posts").format(sql.Identifier(generation.schema))
         ).fetchall()
     return {r[0] for r in rows}
+
+
+def _passage_count(service: SearchService, generation: db.Generation) -> int:
+    """Passages in an index version, leaving out the summary rows."""
+    with service.connect() as conn:
+        row = conn.execute(
+            sql.SQL("SELECT count(*) FROM {}.passages WHERE kind = 'passage'").format(
+                sql.Identifier(generation.schema)
+            )
+        ).fetchone()
+    return int(row[0]) if row else 0
+
+
+def result_settings(s: SearchConfig) -> dict[str, Any]:
+    """The settings that decide results, for a saved report: no host, path or key."""
+    return {name: getattr(s, name) for name in (*RESULT_SETTINGS, *PREPARATION_SETTINGS)} | {
+        "summaries": s.summaries.enabled
+    }
 
 
 class GateError(ArchiveError):
@@ -606,7 +692,6 @@ def _answers_main(args: Any) -> int:  # pragma: no cover - real Gemini, model an
 
 def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - real Gemini, model and database
     import argparse
-    import json
     import sys
 
     from ..config import load_config
@@ -643,7 +728,18 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - real G
     parser.add_argument(
         "--compare", nargs=2, metavar=("LABEL_A", "LABEL_B"), help="compare two saved answer runs and exit"
     )
+    parser.add_argument(
+        "--compare-reports", nargs=2, type=Path, metavar=("BEFORE", "AFTER"),
+        help="compare two reports saved with --json, question by question, and exit (no searches)",
+    )  # fmt: skip
     args = parser.parse_args(argv)
+    if args.compare_reports:
+        from .compare import run_comparison
+
+        if args.answers or args.compare or args.judge:
+            parser.error("--compare-reports can't be used with --answers, --compare or --judge")
+        before, after = args.compare_reports
+        return run_comparison(before, after, args.json)
     if args.answers or args.compare:
         return _answers_main(args)
 

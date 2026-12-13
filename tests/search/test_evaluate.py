@@ -12,6 +12,7 @@ from newsletter_archive.search.evaluate import (
     load_questions,
     memoized,
     post_ranking,
+    quote_found,
     recall_at,
     reciprocal_rank,
 )
@@ -265,3 +266,69 @@ def test_a_run_without_semantic_search_is_not_counted_as_never_scored():
     o = outcome("q", "local", True, {"keyword": (1.0, 1.0)}, semantic=False, reranked=True)
     o.found_by_combined, o.unscored = (), ()
     assert Report([o]).unscored_share() is None
+
+
+# openspec improve-passage-preparation: quotes and passage hit@10
+def test_quotes_are_loaded_and_checked(tmp_path):
+    path = tmp_path / "q.yaml"
+    row = "questions:\n  - {{id: a, type: local, question: q, expected: [x], quote: {}}}\n"
+    path.write_text(row.format('" some words "'))
+    assert load_questions(path)[0].quote == "some words"
+    for bad, message in (
+        ('"  "', "quote must be"),
+        ("5", "quote must be"),
+        ("x" * 301, "over 300 characters"),
+    ):
+        path.write_text(row.format(bad))
+        with pytest.raises(EvalFileError, match=message):
+            load_questions(path)
+
+
+def test_quote_found_ignores_whitespace_only():
+    assert quote_found("one two three", ["nothing", "x onetwo\n\nthree y"])
+    assert not quote_found("one two three", ["one two", "three"])  # never across two passages
+    assert not quote_found("One two", ["one two"]) and not quote_found("a", [])
+
+
+def test_passage_hits_in_the_report():
+    def with_hit(qid, qtype, hit, summaries=True):
+        o = outcome(qid, qtype, summaries, {"keyword": (1.0, 1.0)})
+        o.passage_hit = hit
+        return o
+
+    report = Report(
+        [
+            with_hit("a", "local", True),
+            with_hit("b", "intent", False),
+            with_hit("c", "local", None),  # no quote: not counted
+            with_hit("a", "local", False, summaries=False),
+        ],
+        posts=3,
+        passages=9,
+        settings={"candidates": 100},
+    )
+    assert report.passage_hits(True) == (0.5, 2) and report.passage_hits(True, "global") is None
+    text = "\n".join(report.lines())
+    assert (
+        "passage hit@10 (with summaries): 0.50 of 2 questions with a quote (local 1.00, intent 0.00)" in text
+    )
+    assert "passage hit@10 (passages only): 0.00 of 1" in text
+    d = report.to_dict()
+    assert d["passage_hits"] == {
+        "with_summaries": {"passage_hit_at_10": 0.5, "n": 2},
+        "passages_only": {"passage_hit_at_10": 0.0, "n": 1},
+    }
+    assert (d["posts"], d["passages"], d["settings"]) == (3, 9, {"candidates": 100})
+    row = d["questions"][2]
+    assert row["passage_hit"] is None and row["type"] == "local" and len(row["sha256"]) == 64
+    no_quotes = Report([outcome("a", "local", True, {})])
+    assert "passage hit" not in "\n".join(no_quotes.lines())
+
+
+def test_saved_settings_hold_no_host_path_or_key():
+    from newsletter_archive.config import SearchConfig
+    from newsletter_archive.search.evaluate import result_settings
+
+    saved = result_settings(SearchConfig())
+    assert saved["candidates"] == 100 and saved["chunk_words"] == 300 and saved["summaries"] is True
+    assert not {k for k in saved if k.startswith("db_") or "path" in k or "key" in k}

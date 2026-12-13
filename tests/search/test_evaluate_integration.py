@@ -294,3 +294,37 @@ def test_breadth_numbers_name_the_selection_and_skip_keyword_only_runs(cfg):
     report = evaluate(make_service(cfg, embedder=RuntimeError("down")), QUESTIONS, variants=(True,))
     assert all(o.found_by_combined == () and o.unscored == () for o in report.outcomes)
     assert "selection posts (max, 10 posts x 3 rows)" in report.lines()[0]
+
+
+# openspec improve-passage-preparation: "Passage hit across two splits"
+def test_a_quote_is_a_hit_on_two_indexes_that_split_the_post_differently(db_config):
+    from .archive import small_config
+
+    sentence = "Write down the zebra metric before the meeting starts."
+    recs = records()
+    body = recs[0]["sections"][0]
+    body["text"] = f"{body['text']} {sentence}"
+    recs[0]["text"] = "\n\n".join(s["text"] for s in recs[0]["sections"])
+    question = Question("q", "local", "zebra metric", (recs[0]["id"],), sentence.replace(" ", "\n", 2))
+    wrong = replace(question, id="wrong", quote="words that no passage holds")
+    # The fake vectors are random, so let the keyword list decide which passages come back.
+    cfg = small_config(db_config, fusion_weights={"keyword": 10.0, "semantic": 0.1})
+    index(cfg, recs)
+    first = evaluate(make_service(cfg), [question, wrong], variants=(True,))
+
+    other = replace(cfg, search=replace(cfg.search, chunk_words=25, chunk_overlap_words=12))
+    with db.connect(other, "writer") as conn:
+        Generations(other, conn, indexer_factory(other, conn)).refresh(IndexOptions(), swap=True)
+    second = evaluate(make_service(other), [question, wrong], variants=(True,))
+
+    assert first.generation != second.generation and first.passages < second.passages
+    assert first.posts == second.posts == len(recs)
+    for report in (first, second):
+        hit, miss = report.outcomes
+        assert hit.passage_hit is True
+        # the right post, but no returned passage holds the quote
+        assert miss.passage_hit is False and miss.scores["returned"][0] == 1.0
+    with db.connect(other, "reader") as conn:
+        gen = db.active_generation(conn)
+        n = conn.execute(f"SELECT count(*) FROM {gen.schema}.passages WHERE kind = 'passage'").fetchone()[0]
+    assert second.passages == n
