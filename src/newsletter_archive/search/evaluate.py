@@ -167,7 +167,7 @@ class Outcome:
     returned_posts: int = 0  # distinct posts in the returned results
     found_by_combined: tuple[str, ...] = ()  # expected posts among the combined stage's top 10 posts
     unscored: tuple[str, ...] = ()  # of those, the ones with no row in the re-rank batch
-    passage_hit: bool | None = None  # a returned passage holds the quote; None without a quote
+    passage_hit: bool | None = None  # an expected post's returned passage holds the quote
 
 
 def source_of(post_id: str) -> str:
@@ -465,7 +465,10 @@ def evaluate(
                 len({r.post.id for r in resp.results}),
                 found,
                 unscored,
-                quote_found(q.quote, [r.text for r in resp.results[:K] if r.kind == "passage"])
+                quote_found(
+                    q.quote,
+                    [r.text for r in resp.results[:K] if r.kind == "passage" and r.post.id in q.expected],
+                )
                 if q.quote
                 else None,
             )

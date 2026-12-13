@@ -307,22 +307,25 @@ def test_a_quote_is_a_hit_on_two_indexes_that_split_the_post_differently(db_conf
     recs[0]["text"] = "\n\n".join(s["text"] for s in recs[0]["sections"])
     question = Question("q", "local", "zebra metric", (recs[0]["id"],), sentence.replace(" ", "\n", 2))
     wrong = replace(question, id="wrong", quote="words that no passage holds")
+    # the quote comes back, but from a post this question doesn't expect
+    elsewhere = replace(question, id="elsewhere", expected=(recs[1]["id"],))
     # The fake vectors are random, so let the keyword list decide which passages come back.
     cfg = small_config(db_config, fusion_weights={"keyword": 10.0, "semantic": 0.1})
     index(cfg, recs)
-    first = evaluate(make_service(cfg), [question, wrong], variants=(True,))
+    first = evaluate(make_service(cfg), [question, wrong, elsewhere], variants=(True,))
 
     other = replace(cfg, search=replace(cfg.search, chunk_words=25, chunk_overlap_words=12))
     with db.connect(other, "writer") as conn:
         Generations(other, conn, indexer_factory(other, conn)).refresh(IndexOptions(), swap=True)
-    second = evaluate(make_service(other), [question, wrong], variants=(True,))
+    second = evaluate(make_service(other), [question, wrong, elsewhere], variants=(True,))
 
     assert first.generation != second.generation and first.passages < second.passages
     assert first.posts == second.posts == len(recs)
     for report in (first, second):
-        hit, miss = report.outcomes
+        hit, miss, other_post = report.outcomes
         assert hit.passage_hit is True
         # the right post, but no returned passage holds the quote
+        assert other_post.passage_hit is False
         assert miss.passage_hit is False and miss.scores["returned"][0] == 1.0
     with db.connect(other, "reader") as conn:
         gen = db.active_generation(conn)

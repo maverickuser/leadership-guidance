@@ -151,7 +151,7 @@ def compare_reports(before: dict, after: dict) -> Comparison      # .lines(), .t
 ```
 
   - The interval is the 2.5th and 97.5th percentiles of the resampled means, with numpy, so the same files always give the same numbers.
-  - Verdict: "better" when the interval is above 0, "worse" when below, otherwise "no clear change". Fewer than 10 questions in a group: the scores and the won and lost lists are shown, with no interval or verdict.
+  - Verdict: "better" when the interval is above 0, "worse" when below, and in both cases only if a sign-flip test on the paired differences gives p < 0.05; otherwise "no clear change". The test is needed because the interval is too narrow when few questions change: 4 won and 0 lost always clears zero, but chance gives that 1 time in 8. At least 6 questions have to change. Fewer than 10 questions in a group: the scores and the won and lost lists are shown, with no interval or verdict.
   - Questions are matched on id and `sha256`. Any difference: exit 1, "these reports used different questions; run both on the same file".
   - Older JSON without the new fields: exit 1, "re-run the evaluation to save a newer report".
   - Different post counts, model or settings: a warning that names each difference. A changed preparation setting is listed as a note, because that is what is being tested.

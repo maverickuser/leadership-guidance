@@ -332,7 +332,7 @@ Then run `python scripts/eval_search.py`. For each stage, with and without summa
 - recall@10: the share of expected posts in the first 10
 - MRR: how high the first expected post ranks
 - which questions missed posts
-- passage hit@10, for questions with a `quote`: the share where a returned passage contains the quote, ignoring spaces and line breaks. Recall only says the right post came back; this says the right part of it did.
+- passage hit@10, for questions with a `quote`: the share where a returned passage from an expected post contains the quote, ignoring spaces and line breaks. Recall only says the right post came back; this says the right part of it did.
 
 The stages are keyword only, semantic only, combined, and re-ranked. Options:
 - `--rerank-top N` (with `--selection rows`) and `--no-rerank` compare re-ranking settings.
@@ -350,7 +350,7 @@ python scripts/eval_search.py --json after.json
 python scripts/eval_search.py --compare-reports before.json after.json
 ```
 
-For recall@10, MRR and passage hit@10, overall and per question type, it shows both scores, the change in points with a 95% interval, and which questions got better or worse. "No clear change" means the interval includes zero, so the difference could be chance; a group with fewer than 10 questions gets no interval. It runs no searches. It refuses reports with different questions (or different `expected` lists or quotes), and warns when the number of posts, the embedding model or the search settings differ.
+For recall@10, MRR and passage hit@10, overall and per question type, it shows both scores, the change in points with a 95% interval, and which questions got better or worse. "No clear change" means the difference could be chance: the interval includes zero, or too few questions changed (the p-value is 0.05 or more); a group with fewer than 10 questions gets no interval. It runs no searches. It refuses reports with different questions (or different `expected` lists or quotes), and warns when the number of posts, the embedding model or the search settings differ.
 
 **LLM judge (`--judge`).** For each question, Gemini grades the posts that any stage put in its top 10, plus your expected ones, from 0 (not relevant) to 3 (essential). It sees each post's title, summary and the passages search found. Grades are saved in `../leadership-coach-datasets/eval-judgments.yaml` (never committed) and reused, so later runs grade only new posts or reworded questions. The report adds:
 - posts to consider adding to `expected` (graded 2–3 but not listed)

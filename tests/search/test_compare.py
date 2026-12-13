@@ -13,6 +13,7 @@ from newsletter_archive.search.compare import (
     load_report,
     paired_interval,
     run_comparison,
+    sign_flip_p,
 )
 from newsletter_archive.search.evaluate import RETURNED, EvalFileError, Outcome, Question, Report
 
@@ -57,6 +58,21 @@ def test_interval_edge_cases():
     assert paired_interval([0.5]) == (0.5, 0.5, 0.5)
     with pytest.raises(ValueError, match="no differences"):
         paired_interval([])
+
+
+def test_sign_flip_matches_the_exact_chance():
+    assert sign_flip_p([1.0] * 4 + [0.0] * 116) == pytest.approx(2 / 2**4, abs=0.01)
+    assert sign_flip_p([-1.0] * 6) == pytest.approx(2 / 2**6, abs=0.005)
+    assert sign_flip_p([0.0] * 10) == 1.0 and sign_flip_p([1.0, -1.0]) == 1.0
+
+
+@pytest.mark.parametrize("n", [10, 36, 120, 191])
+def test_a_few_changed_questions_are_not_a_verdict(n):
+    before = report([(0.0, 0.0)] * n)
+    four = change(compare_reports(before, report([(1.0, 1.0)] * 4 + [(0.0, 0.0)] * (n - 4))), "recall@10")
+    assert four.interval[0] > 0 and four.verdict == "no clear change"  # the interval alone would say better
+    eight = change(compare_reports(before, report([(1.0, 1.0)] * 8 + [(0.0, 0.0)] * (n - 8))), "recall@10")
+    assert eight.verdict == "better"
 
 
 def test_clear_gain_lists_the_questions_won():

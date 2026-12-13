@@ -39,7 +39,7 @@ Recall on the existing questions can't prove this change on its own. In past bef
 
 - **Main metric, passage hit@10:** the share of questions where a returned passage contains that quote (ignoring whitespace). It matches on text, because passage ids change when posts are re-split.
 - **Also reported:** post recall@10 and MRR.
-- **Target:** passage hit@10 goes up, with the 95% interval of the paired difference above zero. The control questions shouldn't move.
+- **Target:** passage hit@10 goes up, with the 95% interval of the paired difference above zero and a p-value below 0.05. The control questions shouldn't move.
 
 **3. Existing questions: did we break anything?** Last measured 20 Nov on 839 posts with the settings now live. The baseline is re-run on today's posts first.
 

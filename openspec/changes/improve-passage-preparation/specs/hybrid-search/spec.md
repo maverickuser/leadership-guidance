@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Before and after comparison
-The evaluation script SHALL compare two saved reports question by question, without running any search or calling Gemini. For recall@10, reciprocal rank and passage hit@10 of the returned results it SHALL print both means, the mean difference, a 95% interval for the paired difference (bootstrap over questions with a fixed seed), and the questions won and lost, overall and per question type. It SHALL say "no clear change" when the interval includes zero. It SHALL refuse reports whose questions differ, and SHALL warn when they differ in number of posts, embedding model or search settings. Each saved report SHALL hold what this needs.
+The evaluation script SHALL compare two saved reports question by question, without running any search or calling Gemini. For recall@10, reciprocal rank and passage hit@10 of the returned results it SHALL print both means, the mean difference, a 95% interval for the paired difference (bootstrap over questions with a fixed seed), and the questions won and lost, overall and per question type. It SHALL say "no clear change" when the interval includes zero, or when a sign-flip test on the paired differences gives a p-value of 0.05 or more. It SHALL refuse reports whose questions differ, and SHALL warn when they differ in number of posts, embedding model or search settings. Each saved report SHALL hold what this needs.
 
 #### Scenario: Clear gain
 - **WHEN** the second report's passage hit@10 is higher and the interval for the difference is above zero
@@ -9,6 +9,10 @@ The evaluation script SHALL compare two saved reports question by question, with
 
 #### Scenario: Too close to call
 - **WHEN** recall@10 rises by 1 point and the interval runs from -2 to +4 points
+- **THEN** the output says there is no clear change
+
+#### Scenario: Only a few questions changed
+- **WHEN** 4 of 120 questions improve, none get worse, and the bootstrap interval is just above zero
 - **THEN** the output says there is no clear change
 
 #### Scenario: Different questions
@@ -38,7 +42,7 @@ Given an earlier report, it SHALL show both values side by side. It SHALL print 
 ## MODIFIED Requirements
 
 ### Requirement: Search quality evaluation
-The project SHALL include a script that reads a local, git-ignored file of test questions, each tagged with a type (`local`, `intent`, `global` or `multi-hop`) and its expected post ids, and reports post-level recall@10 and mean reciprocal rank for keyword only, semantic only, combined, and combined with re-ranking, each with and without summaries and broken down by question type, so model and ranking choices can be compared on the user's own data. A question MAY also hold a `quote`: a short piece of a post that answers it. For questions with a quote the report SHALL give passage hit@10: the share where a passage among the first 10 returned results contains the quote, comparing text with all whitespace removed. The report SHALL also give the median number of distinct posts in the returned results and the share of expected posts that were in the combined top 10 posts but were not re-ranked.
+The project SHALL include a script that reads a local, git-ignored file of test questions, each tagged with a type (`local`, `intent`, `global` or `multi-hop`) and its expected post ids, and reports post-level recall@10 and mean reciprocal rank for keyword only, semantic only, combined, and combined with re-ranking, each with and without summaries and broken down by question type, so model and ranking choices can be compared on the user's own data. A question MAY also hold a `quote`: a short piece of a post that answers it. For questions with a quote the report SHALL give passage hit@10: the share where a passage of an expected post, among the first 10 returned results, contains the quote, comparing text with all whitespace removed. The report SHALL also give the median number of distinct posts in the returned results and the share of expected posts that were in the combined top 10 posts but were not re-ranked.
 
 #### Scenario: Compare stages
 - **WHEN** the user runs the evaluation script with 20 test questions
@@ -54,4 +58,4 @@ The project SHALL include a script that reads a local, git-ignored file of test 
 
 #### Scenario: Right post, wrong passage
 - **WHEN** the expected post is returned but none of its returned passages holds the quote
-- **THEN** recall@10 counts the post as found and passage hit@10 scores a miss
+- **THEN** recall@10 counts the post as found and passage hit@10 scores a miss, even if another post's passage holds the quote

@@ -4,6 +4,8 @@
 Reads only the two JSON files: no search, no database, no Gemini. Both runs asked the same
 questions, so each question is compared with itself, and the 95% interval comes from resampling
 those differences (paired bootstrap, fixed seed: the same files always give the same numbers).
+When only a few questions changed that interval is too narrow (4 won and none lost always clears
+zero), so a verdict also needs a sign-flip test to say chance is unlikely.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from .evaluate import PREPARATION_SETTINGS, RETURNED, TYPES, EvalFileError, K
 RESAMPLES = 10_000
 SEED = 20261213
 MIN_QUESTIONS = 10  # fewer than this: an interval would claim more than the data can say
+SIGNIFICANCE = 0.05  # a verdict needs a sign-flip p-value below this (at least 6 questions changed)
 EPSILON = 1e-9  # differences this small are rounding, not a change
 OVERALL = "overall"
 RECALL, MRR, PASSAGE_HIT = f"recall@{K}", "MRR", f"passage hit@{K}"
@@ -39,6 +42,18 @@ def paired_interval(
     return float(values.mean()), float(low), float(high)
 
 
+def sign_flip_p(diffs: Sequence[float], resamples: int = RESAMPLES, seed: int = SEED) -> float:
+    """How often chance alone gives a mean difference at least this large, either way: if the
+    change did nothing, each question was as likely to move up as down. Unchanged questions
+    don't count as evidence."""
+    changed = np.asarray([d for d in diffs if abs(d) > EPSILON], dtype=float)
+    if not len(changed):
+        return 1.0
+    signs = np.random.default_rng(seed).choice([-1.0, 1.0], size=(resamples, len(changed)))
+    as_large = np.abs(signs @ changed) >= abs(changed.sum()) - EPSILON
+    return (int(as_large.sum()) + 1) / (resamples + 1)
+
+
 @dataclass(frozen=True)
 class Change:
     """One metric over one group of questions (all of them, or one type)."""
@@ -50,14 +65,17 @@ class Change:
     after: float
     diff: float
     interval: tuple[float, float] | None  # None: too few questions
+    p: float | None  # sign-flip test; None: too few questions
     won: tuple[str, ...]  # question ids that scored higher afterwards
     lost: tuple[str, ...]
 
     @property
     def verdict(self) -> str:
-        if self.interval is None:
+        if self.interval is None or self.p is None:
             return "too few questions to say"
         low, high = self.interval
+        if self.p >= SIGNIFICANCE:
+            return "no clear change"
         return "better" if low > EPSILON else "worse" if high < -EPSILON else "no clear change"
 
 
@@ -76,12 +94,13 @@ class Comparison:
         for metric in dict.fromkeys(c.metric for c in self.changes):
             rows = [c for c in self.changes if c.metric == metric]
             head = f"{metric:<15} {'n':>4} {'before':>7} {'after':>7} {'points':>7}"
-            out += ["", f"{head}   {'95% interval':<16} verdict"]
+            out += ["", f"{head}   {'95% interval':<16} {'p':>5}  verdict"]
             for c in rows:
                 spread = f"{100 * c.interval[0]:+.1f} to {100 * c.interval[1]:+.1f}" if c.interval else "-"
+                p = "-" if c.p is None else f"{c.p:.3f}"
                 out.append(
                     f"  {c.group:<13} {c.n:>4} {c.before:>7.2f} {c.after:>7.2f} {100 * c.diff:>+7.1f}   "
-                    f"{spread:<16} {c.verdict}"
+                    f"{spread:<16} {p:>5}  {c.verdict}"
                 )
             for label in ("won", "lost"):
                 by_type = [(c.group, getattr(c, label)) for c in rows if c.group != OVERALL]
@@ -104,6 +123,7 @@ class Comparison:
                     "after": round(c.after, 4),
                     "diff": round(c.diff, 4),
                     "interval": [round(v, 4) for v in c.interval] if c.interval else None,
+                    "p": round(c.p, 4) if c.p is not None else None,
                     "verdict": c.verdict,
                     "won": list(c.won),
                     "lost": list(c.lost),
@@ -150,6 +170,7 @@ def _change(metric: str, group: str, pairs: list[tuple[str, float, float]]) -> C
         sum(a for _, _, a in pairs) / len(pairs),
         mean,
         (low, high) if len(pairs) >= MIN_QUESTIONS else None,
+        sign_flip_p(diffs) if len(pairs) >= MIN_QUESTIONS else None,
         tuple(qid for (qid, _, _), d in zip(pairs, diffs, strict=True) if d > EPSILON),
         tuple(qid for (qid, _, _), d in zip(pairs, diffs, strict=True) if d < -EPSILON),
     )
