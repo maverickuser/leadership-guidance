@@ -242,6 +242,30 @@ def test_the_line_leaves_out_what_the_path_already_says(first, second, line):
     assert merged.text == "\n\n".join(p for p in ("Short one.", line, BIG) if p)
 
 
+def test_later_passages_carry_the_section_they_start_in():
+    rng = random.Random(11)
+    long = section_text(rng, [75] * 10)
+    sections = [
+        Section("Bonuses", "Short one.", ("Pay",)),
+        Section("Loops", long, ("Hiring",)),
+        Section("End", "Short end."),
+    ]
+    chunks = chunk_sections(sections, heading_path=True)
+    assert len(chunks) == 3 and {c.heading for c in chunks} == {"Bonuses"}  # shown as before
+    assert [c.path for c in chunks] == [("Pay", "Bonuses"), ("Hiring", "Loops"), ("Hiring", "Loops")]
+    assert "Hiring > Loops" in chunks[0].text and "Hiring > Loops" not in chunks[1].text
+    assert chunks[2].text.endswith("End\n\nShort end.")
+
+
+def test_repeated_headings_are_all_kept():
+    sections = [Section(h, f"Text {i}.") for i, h in enumerate(["Q", "A", "Q", "A"])]
+    assert _texts(sections, heading_path=True) == [
+        ("Q", "Text 0.\n\nA\n\nText 1.\n\nQ\n\nText 2.\n\nA\n\nText 3.")
+    ]
+    back_up = [Section("Bonuses", "One.", ("Pay",)), Section("Pay", "Two.")]
+    assert _texts(back_up, heading_path=True) == [("Bonuses", "One.\n\nPay\n\nTwo.")]
+
+
 def test_an_untitled_intro_takes_the_next_heading_and_its_path():
     sections = [Section(None, "Short."), Section("Agendas", BIG, ("Running meetings",))]
     [chunk] = chunk_sections(sections, heading_path=True)

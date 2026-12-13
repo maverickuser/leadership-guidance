@@ -91,8 +91,9 @@ def chunk_sections(sections, chunk_words=300, overlap_words=50, *, heading_path=
 - **`heading_path=False`** gives exactly today's passages. The golden files don't change, and `CHUNKER_VERSION` stays 2.
 - **`heading_path=True`:**
   - The same sections merge as today. The 40-word test counts body words only, not heading lines.
-  - When two sections merge, the passage keeps the first one's heading and path. If the first has no heading, it takes the second's, as today, and no line is added.
-  - Otherwise the later section's text starts with a paragraph holding its path, minus the leading headings it shares with the passage's path. For a passage on "Pay > Bonuses", a merged "Pay > Equity" adds the line "Equity", and "Hiring > Loops" adds "Hiring > Loops".
+  - When sections merge, the shown heading is the first one's (the next one's if the first has none, with no line added), as today.
+  - Each later section's text starts with a paragraph holding its path, minus the leading headings it shares with the section before it. After "Pay > Bonuses", a merged "Pay > Equity" adds the line "Equity", and "Hiring > Loops" adds "Hiring > Loops". A section with the same path as the one before adds nothing.
+  - A passage's path is that of the section its new text starts in, so later passages of a long section keep their real headings even when a short section was merged in front.
   - That line is an ordinary paragraph for packing, so it counts towards `chunk_words`.
 - `versions.py` gains `HEADING_PATH_VERSION = 1`. New golden files pin the output with the path on.
 
