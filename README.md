@@ -360,7 +360,7 @@ For recall@10, MRR and passage hit@10, overall and per question type, it shows b
 **Data quality (`scripts/data_quality.py`).** Counts damaged or missing text in what search indexes, by comparing each post with its saved page: words run together, headings that reach no passage, passages without their parent headings, sections on the skip list that are still indexed, subtitles search can't see, and passages the re-ranker cuts short. It takes a couple of minutes, reads only local files and changes nothing. Run it before and after a change:
 
 ```bash
-python scripts/data_quality.py --json quality-before.json
+python scripts/data_quality.py --json quality-before.json   # planning a skip list? add --skip-headings FILE, one heading per line
 python scripts/data_quality.py --before quality-before.json
 ```
 

@@ -229,7 +229,12 @@ def test_before_and_after_with_no_post_text(archive, tmp_path, capsys):
 
 def test_each_newsletter_gets_its_own_table():
     report = quality.QualityReport(
-        {"a": 1, "b": 2}, {"a": 3, "b": 4}, {"joined_words": {"a/x": 5, "b/y": 1}}, [], ["a note"]
+        {"a": 1, "b": 2},
+        {"a": 3, "b": 4},
+        {"joined_words": {"a/x": 5, "b/y": 1}},
+        {"a": 1, "b": 2},
+        [],
+        ["a note"],
     )
     text = "\n".join(report.lines())
     assert "all: 3 posts, 7 passages" in text and "a: 1 posts, 3 passages" in text
@@ -341,3 +346,36 @@ def test_a_bad_json_path_is_reported_before_measuring(archive, tmp_path, monkeyp
     monkeypatch.setattr(quality, "measure", lambda *a: pytest.fail("measured first"))
     assert run(archive, json_path=tmp_path / "none" / "q.json", tokenizer=False, workers=1) == 1
     assert "create it first" in capsys.readouterr().err
+
+
+def test_unread_pages_are_not_measured_rather_than_zero(archive, monkeypatch):
+    before = measure(archive, ("x",), workers=1)
+    assert before.checked == {"main": 2}
+
+    def broken(article):
+        raise RecursionError("too deep")
+
+    monkeypatch.setattr(quality, "read_page", broken)
+    after = measure(archive, ("x",), workers=1)
+    out = "\n".join(after.lines(before))
+    assert after.total("joined_words") is None and after.total("hidden_subtitle") is not None
+    assert "0 in 0 posts -> not measured" in out and "either run couldn't check" in out
+
+
+def test_a_comparison_leaves_out_posts_only_one_run_could_check():
+    before = quality.QualityReport({"m": 2}, {"m": 2}, {"joined_words": {"m/a": 5, "m/b": 1}}, {"m": 2})
+    after = quality.QualityReport({"m": 2}, {"m": 2}, {"joined_words": {"m/b": 1}}, {"m": 1}, ["m/a"])
+    [line] = [x for x in after.lines(before) if "joined words   " in x]
+    assert line.endswith("1 in 1 posts -> 1 in 1 posts")
+
+
+def test_without_a_skip_list_it_is_not_measured(archive):
+    report = measure(archive, workers=1)
+    assert report.total("skip_list") is None and any("no skip list" in n for n in report.notes)
+
+
+def test_a_listed_heading_without_text_is_not_lost(archive):
+    pid = add_post(archive, "empty", page("E", f"<h2>One</h2><p>{PARA}</p><h2>Links</h2>"))
+    assert measure(archive, workers=1).counts["lost_headings"][pid] == 1
+    on = with_search(archive, skip_headings=("Links",))
+    assert pid not in measure(on, workers=1).counts["lost_headings"]

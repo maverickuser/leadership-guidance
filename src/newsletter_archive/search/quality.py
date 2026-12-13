@@ -35,8 +35,9 @@ from .rerank import RerankerUnavailableError, document_text, format_pair, pair_c
 from .text import normalize_for_matching, paragraphs, squash
 
 BLOCK_TAGS = (
-    "br", "p", "li", "ul", "ol", "blockquote", "div", "section", "table", "tr", "td", "th", "pre",
-    "h1", "h2", "h3", "h4", "h5", "h6", "hr",
+    "br", "p", "li", "ul", "ol", "dl", "dt", "dd", "blockquote", "div", "section", "article", "aside",
+    "header", "footer", "main", "nav", "address", "details", "summary", "figure", "figcaption", "table",
+    "caption", "thead", "tbody", "tfoot", "tr", "td", "th", "pre", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
 )  # fmt: skip
 HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
 MAX_JOINED = 4  # an extracted word counts as joined when it is 2 to this many page words run together
@@ -53,6 +54,7 @@ METRICS = {
     "hidden_subtitle": "subtitles search can't see",
     "cut_short": "passages the re-ranker cuts short",
 }
+PAGE_METRICS = ("joined_words", "lost_headings", "no_path")  # these need the saved page
 Counts = dict[str, dict[str, int]]  # metric -> post id -> how many
 CountTokens = Callable[[Sequence[str]], list[int]]
 
@@ -158,6 +160,7 @@ class QualityReport:
     posts: dict[str, int] = field(default_factory=dict)  # source -> posts
     passages: dict[str, int] = field(default_factory=dict)  # source -> passages
     counts: Counts = field(default_factory=dict)
+    checked: dict[str, int] = field(default_factory=dict)  # source -> posts compared with their page
     not_checked: list[str] = field(default_factory=list)  # posts whose page can't be read
     notes: list[str] = field(default_factory=list)
 
@@ -166,11 +169,18 @@ class QualityReport:
         if n:
             found[post_id] = n
 
-    def total(self, metric: str, source: str | None = None) -> tuple[int, int] | None:
+    def total(
+        self, metric: str, source: str | None = None, leave_out: Iterable[str] = ()
+    ) -> tuple[int, int] | None:
         """(posts affected, places), or None when it wasn't measured."""
-        if metric not in self.counts:
+        checked = sum(self.checked.values()) if source is None else self.checked.get(source, 0)
+        if metric not in self.counts or (metric in PAGE_METRICS and not checked):
             return None
-        found = [n for pid, n in self.counts[metric].items() if source in (None, pid.split("/", 1)[0])]
+        found = [
+            n
+            for pid, n in self.counts[metric].items()
+            if source in (None, pid.split("/", 1)[0]) and pid not in leave_out
+        ]
         return len(found), sum(found)
 
     def lines(self, before: QualityReport | None = None) -> list[str]:
@@ -178,7 +188,7 @@ class QualityReport:
             return now if then is None else f"{then} -> {now}"
 
         def shown(report: QualityReport, metric: str, source: str | None) -> str:
-            t = report.total(metric, source)
+            t = report.total(metric, source, unread if metric in PAGE_METRICS else ())
             return "not measured" if t is None else f"{t[1]:,} in {t[0]:,} posts"
 
         def size(report: QualityReport, source: str | None) -> str:
@@ -187,6 +197,8 @@ class QualityReport:
 
             return f"{count(report.posts):,} posts, {count(report.passages):,} passages"
 
+        # A page that only one of the two runs could read would look like a change.
+        unread = {*self.not_checked, *before.not_checked} if before else set()
         out = ["Data quality" + (" (before -> after)" if before else "")]
         sources: list[str | None] = [None, *sorted(self.posts)] if len(self.posts) > 1 else [None]
         for source in sources:
@@ -197,6 +209,8 @@ class QualityReport:
                 out.append(f"  {label:<42} {cell(shown(self, metric, source), then)}")
         if self.not_checked:
             out += ["", f"Not checked against their page: {', '.join(self.not_checked)}"]
+        if unread:
+            out.append("note: joined words and headings leave out every post that either run couldn't check")
         return out + [f"note: {n}" for n in self.notes]
 
     def to_dict(self) -> dict[str, Any]:
@@ -204,6 +218,7 @@ class QualityReport:
             "posts": self.posts,
             "passages": self.passages,
             "counts": self.counts,
+            "checked": self.checked,
             "not_checked": self.not_checked,
             "notes": self.notes,
         }
@@ -214,7 +229,12 @@ def load_report(path: Path) -> QualityReport:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         return QualityReport(
-            data["posts"], data["passages"], data["counts"], data["not_checked"], data["notes"]
+            data["posts"],
+            data["passages"],
+            data["counts"],
+            data["checked"],
+            data["not_checked"],
+            data["notes"],
         )
     except (OSError, ValueError, KeyError, TypeError):
         raise QualityError(f"{path} is not a saved data quality report (save one with --json)") from None
@@ -251,15 +271,18 @@ def _check_page(job: _PageJob) -> tuple[str, Page | None, int]:
         return job.post_id, None, 0
 
 
-def prepared_posts(config: Config, posts: dict[str, Post]) -> dict[str, Prepared]:
-    """Each post cleaned and skipped the way the indexer does it."""
+def prepared_posts(config: Config, posts: dict[str, Post]) -> tuple[dict[str, Prepared], set[str]]:
+    """Each post cleaned and skipped the way the indexer does it, and the posts indexed in full
+    because every section is on the skip list."""
     boilerplate = boilerplate_by_source(posts, config.search)
-    out = {}
+    out, in_full = {}, set()
     for pid, post in posts.items():
         cleaned = boilerplate[post.source].clean(post.sections, pid, warn=False).sections
-        skipped, _ = sections_to_skip(cleaned, config.search.skip_headings)
+        skipped, all_matched = sections_to_skip(cleaned, config.search.skip_headings)
+        if all_matched:
+            in_full.add(pid)
         out[pid] = Prepared(post, cleaned, "", skipped=skipped)
-    return out
+    return out, in_full
 
 
 def measure(
@@ -291,7 +314,7 @@ def measure(
         )
     listed = skip_headings or s.skip_headings
     sources = {src.id: src for src in config.sources}
-    prepared = prepared_posts(config, posts)
+    prepared, in_full = prepared_posts(config, posts)
     chunks = {pid: split_passages(p.indexed, s) for pid, p in prepared.items()}
 
     def job(pid: str, post: Post) -> _PageJob:
@@ -301,7 +324,7 @@ def measure(
 
     jobs = [job(pid, post) for pid, post in posts.items()]
     for metric in METRICS:
-        if metric != "cut_short" or count_tokens is not None:
+        if (metric != "cut_short" or count_tokens is not None) and (metric != "skip_list" or listed):
             report.counts[metric] = {}
     if workers > 1:
         with ProcessPoolExecutor(workers) as pool:
@@ -312,14 +335,15 @@ def measure(
         source = posts[pid].source
         report.posts[source] = report.posts.get(source, 0) + 1
         report.passages[source] = report.passages.get(source, 0) + len(chunks[pid])
-        report.add("skip_list", pid, len(matching_sections(prepared[pid].indexed, listed)))
+        if listed:
+            report.add("skip_list", pid, len(matching_sections(prepared[pid].indexed, listed)))
         hidden = bool(posts[pid].subtitle) and not (s.index_subtitle and s.summaries.enabled)
         report.add("hidden_subtitle", pid, int(hidden))
         if page is None:
             report.not_checked.append(pid)
             continue
-        # A post whose every section matches the list is indexed in full: nothing was skipped.
-        skipped = s.skip_headings if prepared[pid].skipped else ()
+        report.checked[source] = report.checked.get(source, 0) + 1
+        skipped = () if pid in in_full else s.skip_headings
         lost, no_path = check_headings(page, chunks[pid], skipped, _emptied(posts[pid], prepared[pid]))
         report.add("joined_words", pid, joined)
         report.add("lost_headings", pid, lost)
@@ -327,7 +351,7 @@ def measure(
     if count_tokens is not None:
         _count_cut_short(report, posts, chunks, *count_tokens)
     if not listed:
-        report.notes.append("no skip list given, so nothing is counted under it")
+        report.notes.append("no skip list given (--skip-headings FILE), so it isn't measured")
     return report
 
 

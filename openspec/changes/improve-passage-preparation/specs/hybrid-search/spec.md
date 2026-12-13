@@ -29,6 +29,8 @@ The project SHALL include an offline, read-only report on the prepared text, so 
 - passages the re-ranker would cut short, counted with its own tokenizer and a fixed allowance for the question;
 - the number of posts and passages.
 
+A count that needs the saved page SHALL leave out posts whose page can't be read, in both runs of a comparison, and SHALL read "not measured" when no page could be read. Without a skip list, its count SHALL read "not measured" too.
+
 Given an earlier report, it SHALL show both values side by side. It SHALL print counts and post ids only, never post text.
 
 #### Scenario: Before and after the extraction fix
