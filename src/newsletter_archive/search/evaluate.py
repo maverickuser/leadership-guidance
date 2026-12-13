@@ -56,6 +56,7 @@ RESULT_SETTINGS = (
 )  # fmt: skip
 PREPARATION_SETTINGS = (  # what the index was built with, as far as the config says
     "boilerplate_min_posts", "boilerplate_similarity", "chunk_words", "chunk_overlap_words",
+    "skip_headings", "index_subtitle",
 )  # fmt: skip
 CONTEXT_RULE_RECALL = 0.8  # lld §13: add contextual retrieval if local/intent recall@10 is below this
 

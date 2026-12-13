@@ -23,11 +23,11 @@
 
 ## 3. Skip list and searchable subtitle, both off by default (PR 3)
 
-- [ ] 3.1 Settings `search.skip_headings` and `search.index_subtitle`, with checks; `config.example.yaml` and README (lld §4)
-- [ ] 3.2 Skip sections before merging; the all-matched rule; counts in the index summary (lld §5, §7)
-- [ ] 3.3 Subtitle in the summary row's `search_heading` and embedding input, in both writers (lld §7)
-- [ ] 3.4 Fingerprint keys `skipped` and `index_subtitle`, only where they change a post
-- [ ] 3.5 Tests: whole-heading match, child of a skipped heading, everything matched; `db`: only affected posts re-index, no summary calls, the returned summary text is unchanged
+- [x] 3.1 Settings `search.skip_headings` and `search.index_subtitle`, with checks; `config.example.yaml` and README (lld §4)
+- [x] 3.2 Skip sections before merging; the all-matched rule; counts in the index summary (lld §5, §7)
+- [x] 3.3 Subtitle in the summary row's `search_heading` and embedding input, in both writers (lld §7)
+- [x] 3.4 Fingerprint keys `skipped` and `index_subtitle`, only where they change a post
+- [x] 3.5 Tests: whole-heading match, child of a skipped heading, everything matched; `db`: only affected posts re-index, no summary calls, the returned summary text is unchanged
 
 ## 4. Heading path, off by default (PR 4)
 

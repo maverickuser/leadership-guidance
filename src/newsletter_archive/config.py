@@ -16,7 +16,7 @@ from dotenv import dotenv_values
 from . import __version__
 from .errors import ConfigError
 from .platforms import PLATFORM_NAMES
-from .search.text import squash
+from .search.text import normalize_for_matching, squash
 
 COOKIE_ENV = "NEWSLETTER_COOKIE"
 GEMINI_KEY_ENV = "GEMINI_API_KEY"
@@ -128,6 +128,10 @@ class SearchConfig:
     boilerplate_similarity: float = 0.8
     chunk_words: int = 300
     chunk_overlap_words: int = 50
+    # Sections whose heading (or a heading above them) is in this list aren't indexed, e.g.
+    # timestamps. Whole headings, ignoring case, accents and punctuation.
+    skip_headings: tuple[str, ...] = ()
+    index_subtitle: bool = False  # make a post's subtitle searchable through its summary row
     mass_delete_min: int = 5
     mass_delete_fraction: float = 0.10
     quality_gate_max_recall_drop: float = 2.0
@@ -389,6 +393,7 @@ def _parse_search(raw: Any, env_port: str | None = None) -> SearchConfig:
     answers = values.pop("answers", None)
     boosts = values.pop("bm25_boosts", None)
     weights = values.pop("fusion_weights", None)
+    skip_headings = _string_list("search.skip_headings", values.pop("skip_headings", []))
     for name, value in values.items():
         values[name] = _coerce(f"search.{name}", value, getattr(defaults, name))
     if "embedding_dimension" not in values:
@@ -422,7 +427,7 @@ def _parse_search(raw: Any, env_port: str | None = None) -> SearchConfig:
         values["fusion_weights"] = _number_map(
             "fusion_weights", weights, defaults.fusion_weights, "keyword and semantic"
         )
-    return SearchConfig(**values)
+    return SearchConfig(**values, skip_headings=skip_headings)
 
 
 def _number_map(name: str, raw: Any, defaults: dict[str, float], keys: str) -> dict[str, float]:
@@ -432,12 +437,14 @@ def _number_map(name: str, raw: Any, defaults: dict[str, float], keys: str) -> d
     return {**defaults, **{k: _coerce(f"search.{name}.{k}", v, 1.0) for k, v in raw.items()}}
 
 
-def _parse_prefixes(raw: Any) -> tuple[str, ...]:
-    if raw is None:
-        return ()
+def _string_list(label: str, raw: Any) -> tuple[str, ...]:
     if not isinstance(raw, list) or not all(isinstance(p, str) and p.strip() for p in raw):
-        raise ConfigError("boilerplate_prefixes must be a list of non-empty strings")
+        raise ConfigError(f"{label} must be a list of non-empty strings")
     return tuple(squash(p) for p in raw)
+
+
+def _parse_prefixes(raw: Any) -> tuple[str, ...]:
+    return () if raw is None else _string_list("boilerplate_prefixes", raw)
 
 
 def _validate_search(s: SearchConfig) -> None:
@@ -455,6 +462,8 @@ def _validate_search(s: SearchConfig) -> None:
         raise ConfigError("search.embedding_dimension must be between 1 and 4000")
     if not 0 <= s.chunk_overlap_words < s.chunk_words:
         raise ConfigError("search.chunk_overlap_words must be >= 0 and smaller than search.chunk_words")
+    if not all(normalize_for_matching(h) for h in s.skip_headings):
+        raise ConfigError("search.skip_headings must be a list of non-empty strings (with letters or digits)")
     for name in ("boilerplate_similarity", "mass_delete_fraction"):
         if not 0 < getattr(s, name) <= 1:
             raise ConfigError(f"search.{name} must be between 0 and 1")

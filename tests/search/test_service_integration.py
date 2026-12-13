@@ -337,3 +337,19 @@ def test_queries_use_the_format_of_the_searched_versions_model(cfg):
             "Instruct: Given a question, find passages from a leadership newsletter that answer it\nQuery:how do I delegate"
         ]
     ]
+
+
+# openspec improve-passage-preparation: Match on the subtitle
+def test_a_subtitle_word_finds_the_summary_and_returns_it_unchanged(db_config):
+    from .archive import record, small_config
+    from .test_mcp_server import index, make_service
+
+    recs = [record("with", 1), record("without", 2)]
+    recs[0]["subtitle"] = "On taking a sabbatical"
+    cfg = small_config(db_config, index_subtitle=True, fusion_weights={"keyword": 10.0, "semantic": 0.1})
+    index(cfg, recs)
+    results = make_service(cfg).search(SearchRequest.create("sabbatical")).results
+    # Found by keyword; its final rank is the re-ranker's call, which doesn't see subtitles.
+    [hit] = [r for r in results if r.id == "main/with#summary"]
+    assert hit.kind == "summary" and hit.found_by in ("keyword", "both")
+    assert "sabbatical" not in hit.text

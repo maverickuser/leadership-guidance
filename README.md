@@ -390,6 +390,8 @@ A run costs a fraction of a cent (query embeddings only). While the file exists,
 | `summaries.enabled` / `summaries.model` | `true` / `gemini-3.8-flash` | one summary per post, written at index time |
 | `max_embed_tokens_per_run` / `summaries.max_tokens_per_run` | `1500000` each | spending ceilings; `--yes` goes over them |
 | `chunk_words` / `chunk_overlap_words` | `300` / `50` | passage size |
+| `skip_headings` | `[]` | sections to leave out of search, such as timestamps or references: any section with one of these headings, or under one. Whole headings are compared, ignoring case, accents and punctuation. Post files and summaries don't change, so changing the list costs nothing |
+| `index_subtitle` | `false` | `true` also searches each post's subtitle, through its summary (needs `summaries.enabled`) |
 | `candidates` | `100` | results taken from each of keyword and semantic search (was 50; with keyword weight 0.25 it measured +1 point for Gemini and +3 for the local model) |
 | `rerank_top` / `rerank_timeout_seconds` | `20` / `20` | `rerank_top` applies only to `selection: rows` (the passages re-ranked there). Re-ranking takes ~0.15 s per passage on Apple Silicon (measured), about 6–7 s for the `posts` default; past the timeout a search returns unranked results with a note |
 | `query_timeout_seconds` | `8` | after this, search uses keywords only |

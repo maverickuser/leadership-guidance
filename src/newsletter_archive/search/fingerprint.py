@@ -20,13 +20,26 @@ from .versions import CHUNKER_VERSION, SUMMARY_PROMPT_VERSION
 
 
 def fingerprint_payload(
-    post: Post, clean_sections: Sequence[Section], search: SearchConfig, model: str | None = None
+    post: Post,
+    clean_sections: Sequence[Section],
+    search: SearchConfig,
+    model: str | None = None,
+    skipped: Sequence[int] = (),
 ) -> dict[str, Any]:
     """``model`` is the embedding model of the index version being written (default: the
     configured one). Only its input format version is included, so a Gemini version's
-    fingerprints stay the same whatever model the config names."""
+    fingerprints stay the same whatever model the config names.
+
+    ``skipped`` and ``index_subtitle`` are added only when they change this post's rows, so
+    switching one on re-indexes just the posts it affects, and leaving both off re-indexes none.
+    """
     summaries = search.summaries
-    return {
+    extra: dict[str, Any] = {}
+    if skipped:
+        extra["skipped"] = list(skipped)
+    if search.index_subtitle and summaries.enabled and post.subtitle:
+        extra["index_subtitle"] = True
+    return extra | {
         "post_id": post.id,
         "source": post.source,
         "title": post.title,
@@ -59,7 +72,11 @@ def canonical_json(value: Any) -> str:
 
 
 def post_fingerprint(
-    post: Post, clean_sections: Sequence[Section], search: SearchConfig, model: str | None = None
+    post: Post,
+    clean_sections: Sequence[Section],
+    search: SearchConfig,
+    model: str | None = None,
+    skipped: Sequence[int] = (),
 ) -> str:
-    payload = canonical_json(fingerprint_payload(post, clean_sections, search, model))
+    payload = canonical_json(fingerprint_payload(post, clean_sections, search, model, skipped))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()

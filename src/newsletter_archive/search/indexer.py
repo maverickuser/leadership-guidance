@@ -56,11 +56,12 @@ from .planner import (
     Stored,
     make_plan,
 )
-from .prepare import boilerplate_by_source, split_passages
+from .prepare import boilerplate_by_source, matching_sections, split_passages
 from .summaries import (
     CachedSummarizer,
     SummaryCache,
     SummaryError,
+    summary_key,
 )
 from .text import fold
 
@@ -134,6 +135,8 @@ class IndexReport:
     summaries_failed: dict[str, str] = field(default_factory=dict)
     boilerplate_paragraphs: int = 0
     heavy_loss: list[str] = field(default_factory=list)
+    sections_skipped: int = 0  # under a heading in search.skip_headings
+    all_skipped: list[str] = field(default_factory=list)  # every section matched: indexed in full
     passages: int = 0
     summaries: int = 0
     embedded: int = 0
@@ -190,6 +193,12 @@ class IndexReport:
             out.append(f"Summary missing: {post_id}: {problem}")
         for post_id in self.heavy_loss:
             out.append(f"Warning: boilerplate filter removed over 20% of {post_id}")
+        if self.sections_skipped:
+            out.append(f"Sections left out by search.skip_headings: {self.sections_skipped}")
+        for post_id in self.all_skipped:
+            out.append(
+                f"Warning: every section of {post_id} is on search.skip_headings; it is indexed in full"
+            )
         for post_id, fetched in self.unindexed:
             out.append(f"Not indexed yet: {post_id} (fetched {utc_age(fetched)})")
         if self.not_attempted:
@@ -391,8 +400,13 @@ class Indexer:
             report.boilerplate_paragraphs += cleaned.removed_paragraphs
             if cleaned.loss_fraction > LOSS_WARN_FRACTION:
                 report.heavy_loss.append(pid)
-            fp = post_fingerprint(post, cleaned.sections, self.s)
-            prepared[pid] = Prepared(post, cleaned.sections, fp, cleaned.loss_fraction)
+            skipped = matching_sections(cleaned.sections, self.s.skip_headings)
+            if skipped and len(skipped) == len(cleaned.sections):
+                report.all_skipped.append(pid)  # nothing would be left: index it in full
+                skipped = ()
+            report.sections_skipped += len(skipped)
+            fp = post_fingerprint(post, cleaned.sections, self.s, skipped=skipped)
+            prepared[pid] = Prepared(post, cleaned.sections, fp, cleaned.loss_fraction, skipped)
         fetched = {pid: p.fetched_at for pid, p in posts.items()}
         return _Loaded(prepared, load_failed, left_out, set(posts), fetched, boilerplate)
 
@@ -403,7 +417,7 @@ class Indexer:
         if input_format(self.model).version == input_format(self.s.embedding_model).version:
             return
         for pid, p in loaded.prepared.items():
-            fp = post_fingerprint(p.post, p.sections, self.s, self.model)
+            fp = post_fingerprint(p.post, p.sections, self.s, self.model, p.skipped)
             loaded.prepared[pid] = replace(p, fingerprint=fp)
 
     def _target(self, report: IndexReport) -> db.Generation | None:
@@ -454,27 +468,49 @@ class Indexer:
         return out
 
     def _chunks(self, p: Prepared) -> list[Chunk]:
-        return split_passages(p.sections, self.s)
+        return split_passages(p.indexed, self.s)
 
     def _inputs(self, p: Prepared, chunks: list[Chunk]) -> list[str]:
         passage = input_format(self.model).passage
         return [passage(p.post.title, c.heading, c.text) for c in chunks]
+
+    def _subtitle(self, p: Prepared) -> str | None:
+        """The subtitle to search with the summary row, when search.index_subtitle is on."""
+        return (p.post.subtitle or None) if self.s.index_subtitle else None
+
+    def _summary_input(self, p: Prepared, summary: str) -> str:
+        subtitle = self._subtitle(p)
+        text = f"{subtitle}\n{summary}" if subtitle else summary
+        return input_format(self.model).summary(p.post.title, text)
 
     def _estimate(self, loaded: _Loaded, plan: Plan, inputs: dict[str, list[str]]) -> Estimate:
         """Tokens and cost for what isn't cached yet. Read-only: a dry run changes nothing."""
         texts = [t for pid in plan.to_index for t in inputs[pid]]
         cache = EmbeddingCache(self.conn, self.model, self.dim)
         embed_tokens, cached = cache.missing(texts)
-        summaries_needed = summary_tokens = 0
+        summaries_needed = summary_tokens = summaries_to_embed = 0
         if self.s.summaries.enabled:
             sc = self.s.summaries
             posts = [
                 (loaded.prepared[pid].post.title, loaded.prepared[pid].sections)
                 for pid in plan.to_index + plan.summary_only
             ]
-            summaries_needed, summary_tokens = SummaryCache(self.conn).missing(
-                sc.model, sc.thinking_level, posts
-            )
+            summary_cache = SummaryCache(self.conn)
+            summaries_needed, summary_tokens = summary_cache.missing(sc.model, sc.thinking_level, posts)
+            # A written summary is embedded again when the text around it changed (title, subtitle).
+            keys = {
+                pid: summary_key(sc.model, sc.thinking_level, p.post.title, p.sections)
+                for pid, p in ((pid, loaded.prepared[pid]) for pid in plan.to_index + plan.summary_only)
+            }
+            written = summary_cache.get_many(sorted(set(keys.values())))
+            again = [
+                self._summary_input(loaded.prepared[pid], written[key])
+                for pid, key in keys.items()
+                if key in written
+            ]
+            again_tokens, again_cached = cache.missing(again)
+            embed_tokens += again_tokens
+            summaries_to_embed = len(again) - again_cached
         return Estimate(
             passages=len(texts),
             passages_cached=cached,
@@ -483,6 +519,7 @@ class Indexer:
             summary_tokens=summary_tokens,
             embed_usd_per_million=0.0 if is_local_model(self.model) else self.s.embed_usd_per_million_tokens,
             local_embedding=is_local_model(self.model),
+            summaries_to_embed=summaries_to_embed,
             summary_usd_per_million=self.s.summary_usd_per_million_tokens,
         )
 
@@ -582,7 +619,7 @@ class Indexer:
             elif summarizer is not None:
                 report.summaries_failed[pid] = "summary calls stopped for this run"
             if summary is not None:
-                texts.append(input_format(self.model).summary(p.post.title, summary[0]))
+                texts.append(self._summary_input(p, summary[0]))
             if summary_only and summary is None:
                 continue
             try:
@@ -653,7 +690,10 @@ class Indexer:
         body: str,
         text: str,
         vec: np.ndarray,
+        search_heading: str | None,
     ) -> tuple[Any, ...]:
+        """``heading`` is shown in results; ``search_heading`` is what keyword search matches
+        with the heading's weight."""
         return (
             passage_id,
             p.post.id,
@@ -664,13 +704,18 @@ class Indexer:
             body,
             p.post.title,
             fold(p.post.title),
-            fold(heading) if heading else None,
+            fold(search_heading) if search_heading else None,
             fold(body),
             p.post.published_date,
             list(p.post.categories),
             len(body.split()),
             text_key(text),
             HalfVector(vec),
+        )
+
+    def _summary_row(self, p: Prepared, summary: str, text: str, vec: np.ndarray) -> tuple[Any, ...]:
+        return self._passage_row(
+            p, f"{p.post.id}#summary", "summary", -1, None, summary, text, vec, self._subtitle(p)
         )
 
     def _write_post(
@@ -690,15 +735,11 @@ class Indexer:
             )
         schema = sql.Identifier(gen.schema)
         rows = [
-            self._passage_row(p, f"{p.post.id}#{c.n}", "passage", c.n, c.heading, c.text, t, v)
+            self._passage_row(p, f"{p.post.id}#{c.n}", "passage", c.n, c.heading, c.text, t, v, c.heading)
             for c, t, v in zip(chunks, texts, vectors, strict=False)  # lengths checked above
         ]
         if summary is not None:
-            rows.append(
-                self._passage_row(
-                    p, f"{p.post.id}#summary", "summary", -1, None, summary[0], texts[-1], vectors[-1]
-                )
-            )
+            rows.append(self._summary_row(p, summary[0], texts[-1], vectors[-1]))
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(sql.SQL("DELETE FROM {}.passages WHERE post_id = %s").format(schema), (p.post.id,))
             cur.execute(
@@ -710,7 +751,7 @@ class Indexer:
         self, gen: db.Generation, p: Prepared, summary: tuple[str, str], text: str, vec: np.ndarray
     ) -> None:
         schema = sql.Identifier(gen.schema)
-        row = self._passage_row(p, f"{p.post.id}#summary", "summary", -1, None, summary[0], text, vec)
+        row = self._summary_row(p, summary[0], text, vec)
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(
                 sql.SQL("DELETE FROM {}.passages WHERE post_id = %s AND kind = 'summary'").format(schema),

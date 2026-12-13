@@ -6,8 +6,8 @@ from dataclasses import replace
 
 from newsletter_archive.config import SearchConfig
 from newsletter_archive.search.chunking import chunk_sections
-from newsletter_archive.search.models import Post
-from newsletter_archive.search.prepare import boilerplate_by_source, split_passages
+from newsletter_archive.search.models import Post, Section
+from newsletter_archive.search.prepare import boilerplate_by_source, matching_sections, split_passages
 
 from .archive import INTRO, record
 
@@ -40,3 +40,17 @@ def test_passages_use_the_configured_sizes():
     [post] = posts("one", 1).values()
     search = SearchConfig(chunk_words=80, chunk_overlap_words=10)
     assert split_passages(post.sections, search) == chunk_sections(list(post.sections), 80, 10)
+
+
+# openspec improve-passage-preparation: Skipped sections
+def test_sections_under_a_listed_heading_are_matched():
+    sections = [
+        Section(None, "Intro."),
+        Section("TIMESTAMPS:", "00:00 Start."),
+        Section("How to check references", "Call them."),
+        Section("Réferences", "A book."),
+        Section("Papers", "A paper.", ("Closing", "References")),
+        Section("References in talks", "Cite them."),
+    ]
+    assert matching_sections(sections, ("Timestamps", "references")) == (1, 3, 4)
+    assert matching_sections(sections, ()) == ()

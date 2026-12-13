@@ -68,24 +68,17 @@ def _code_text(el) -> str                              # line breaks become "\n"
 The steps between a post record and its passages move out of `Indexer` into one module, so the indexer and the data quality report can't drift apart.
 
 ```python
-@dataclass(frozen=True)
-class PreparedSections:
-    summary_input: list[Section]     # after boilerplate removal; what the summary reads
-    indexed: list[Section]           # summary_input without skipped sections
-    skipped: int
-    all_matched: bool                # every section was on the skip list, so nothing was skipped
-
-def skip_key(heading: str) -> str                      # text.normalize_for_matching
-def prepare_sections(clean: Sequence[Section], s: SearchConfig) -> PreparedSections
-def heading_line(path: Sequence[str]) -> str           # " > ".join(path)
+def boilerplate_by_source(posts, s: SearchConfig) -> dict[str, Boilerplate]
+def matching_sections(sections, skip_headings) -> tuple[int, ...]    # positions on the skip list
+def split_passages(sections, s: SearchConfig) -> list[Chunk]
 def fit_path(title: str, path: Sequence[str]) -> str   # drops outermost headings until title + path
                                                        # fit EMBED_PREFIX_CHARS; cuts the last one if needed
 ```
 
 - `search.models.Section` gains `parents: tuple[str, ...] = ()` and a `path` property (`parents + (heading,)`, without the `None`). `Post.from_record` reads it.
 - `Boilerplate.clean` builds sections with `dataclasses.replace`, so parents survive it.
-- `planner.Prepared` gains `indexed: list[Section]`. `sections` stays what the summary reads, so no summary key changes when the skip list does.
-- **All matched:** `indexed` is the full list, and the post is reported: "every section of <post id> is on search.skip_headings; indexed in full".
+- `planner.Prepared` gains `skipped` (positions) and an `indexed` property (`sections` without them). `sections` stays what the summary reads, so no summary key changes when the skip list does.
+- **All matched:** nothing is skipped, and the post is reported: "every section of <post id> is on search.skip_headings; indexed in full".
 
 ## 6. Passages (`search/chunking.py`)
 
@@ -117,7 +110,7 @@ def chunk_sections(sections, chunk_words=300, overlap_words=50, *, heading_path=
 | `index_subtitle` | the setting and summaries are on, and there is a subtitle | `true` |
 
 - `sections` in the payload stays the full cleaned list. With the settings off the JSON is byte-identical to today's. A test compares against fingerprints frozen from the current code.
-- **Report:** `IndexReport` gains `sections_skipped` and `skip_all`, shown in the summary lines when not zero.
+- **Report:** `IndexReport` gains `sections_skipped` and `all_skipped`, shown in the summary lines when not zero.
 
 ## 8. Data quality report (`search/quality.py`, `scripts/data_quality.py`, new)
 

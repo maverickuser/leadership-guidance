@@ -32,6 +32,13 @@ class Prepared:
     sections: list[Section]
     fingerprint: str
     loss_fraction: float = 0.0
+    skipped: tuple[int, ...] = ()  # positions in ``sections`` left out of the passages
+
+    @property
+    def indexed(self) -> list[Section]:
+        """The sections that become passages. The summary is still written from all of
+        ``sections``, so changing the skip list never costs a new summary."""
+        return [s for i, s in enumerate(self.sections) if i not in self.skipped]
 
 
 @dataclass(frozen=True)
@@ -123,6 +130,7 @@ class Estimate:
     embed_usd_per_million: float
     summary_usd_per_million: float
     local_embedding: bool = False  # a local model: embedding costs nothing and has no ceiling
+    summaries_to_embed: int = 0  # already written, but their embedding input changed
 
     @property
     def cost_usd(self) -> float:
@@ -142,6 +150,8 @@ class Estimate:
                 f"to embed: {self.passages - self.passages_cached} of {self.passages} passages "
                 f"({self.passages_cached} cached), ~{self.embed_tokens:,} tokens; "
             )
+        if self.summaries_to_embed:
+            embed += f"summaries to embed again: {self.summaries_to_embed}; "
         return embed + (
             f"summaries to write: {self.summaries}, ~{self.summary_tokens:,} tokens; "
             f"estimated cost ~${self.cost_usd:.2f}"
