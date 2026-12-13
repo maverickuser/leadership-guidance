@@ -22,12 +22,14 @@ The evaluation script SHALL compare two saved reports question by question, with
 ### Requirement: Data quality report
 The project SHALL include an offline, read-only report on the prepared text, so a change to extraction or splitting can be checked by exact counts. It SHALL give, per source and in total:
 - posts with joined words and the number of places, found by comparing extracted words with the saved page;
-- headings on the page that reach neither a passage's heading, its path nor its text, leaving out skipped sections;
+- headings on the page that reach neither a passage's heading, its path nor its text, leaving out skipped sections and headings whose whole text was removed as boilerplate;
 - passages from sections that have parent headings but carry no path;
-- passages from sections on the skip list;
+- sections on the skip list that are still indexed;
 - posts with a subtitle that isn't searchable;
 - passages the re-ranker would cut short, counted with its own tokenizer and a fixed allowance for the question;
 - the number of posts and passages.
+
+A count that needs the saved page SHALL leave out posts whose page can't be read, in both runs of a comparison, and SHALL read "not measured" when no page could be read. Without a skip list, its count SHALL read "not measured" too.
 
 Given an earlier report, it SHALL show both values side by side. It SHALL print counts and post ids only, never post text.
 

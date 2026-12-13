@@ -185,6 +185,10 @@ class SubstackPlatform:
         user = data.get("user")
         return isinstance(user, dict) and user.get("id") is not None
 
+    def article_body(self, html: str, boilerplate_prefixes: tuple[str, ...]) -> Tag | None:
+        body = BeautifulSoup(html, "lxml").select_one(BODY_SELECTOR)
+        return clean_body(body, boilerplate_prefixes, REMOVE_SELECTORS) if body is not None else None
+
     def extract(
         self, html: str, page_url: str, boilerplate_prefixes: tuple[str, ...], min_word_count: int
     ) -> Extracted:

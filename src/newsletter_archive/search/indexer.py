@@ -56,7 +56,7 @@ from .planner import (
     Stored,
     make_plan,
 )
-from .prepare import boilerplate_by_source, fit_path, matching_sections, split_passages
+from .prepare import boilerplate_by_source, fit_path, sections_to_skip, split_passages
 from .summaries import (
     CachedSummarizer,
     SummaryCache,
@@ -406,10 +406,9 @@ class Indexer:
             report.boilerplate_paragraphs += cleaned.removed_paragraphs
             if cleaned.loss_fraction > LOSS_WARN_FRACTION:
                 report.heavy_loss.append(pid)
-            skipped = matching_sections(cleaned.sections, self.s.skip_headings)
-            if skipped and len(skipped) == len(cleaned.sections):
-                report.all_skipped.append(pid)  # nothing would be left: index it in full
-                skipped = ()
+            skipped, all_matched = sections_to_skip(cleaned.sections, self.s.skip_headings)
+            if all_matched:
+                report.all_skipped.append(pid)  # indexed in full
             report.sections_skipped += len(skipped)
             report.no_parents += self.s.heading_path and not post.parents_known
             fp = post_fingerprint(post, cleaned.sections, self.s, skipped=skipped)

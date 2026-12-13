@@ -357,6 +357,15 @@ python scripts/eval_search.py --compare-reports before.json after.json
 
 For recall@10, MRR and passage hit@10, overall and per question type, it shows both scores, the change in points with a 95% interval, and which questions got better or worse. "No clear change" means the difference could be chance: the interval includes zero, or too few questions changed (the p-value is 0.05 or more); a group with fewer than 10 questions gets no interval. It runs no searches. It refuses reports with different questions (or different `expected` lists or quotes), and warns when the number of posts, the embedding model or the search settings differ.
 
+**Data quality (`scripts/data_quality.py`).** Counts damaged or missing text in what search indexes, by comparing each post with its saved page: words run together, headings that reach no passage, passages without their parent headings, sections on the skip list that are still indexed, subtitles search can't see, and passages the re-ranker cuts short. It takes a couple of minutes, reads only local files and changes nothing. Run it before and after a change:
+
+```bash
+python scripts/data_quality.py --json quality-before.json   # planning a skip list? add --skip-headings FILE, one heading per line
+python scripts/data_quality.py --before quality-before.json
+```
+
+It shows counts, and `--json` adds the affected post ids, never any post text.
+
 **LLM judge (`--judge`).** For each question, Gemini grades the posts that any stage put in its top 10, plus your expected ones, from 0 (not relevant) to 3 (essential). It sees each post's title, summary and the passages search found. Grades are saved in `../leadership-coach-datasets/eval-judgments.yaml` (never committed) and reused, so later runs grade only new posts or reworded questions. The report adds:
 - posts to consider adding to `expected` (graded 2–3 but not listed)
 - expected posts the judge rates weak (0–1), worth a second look

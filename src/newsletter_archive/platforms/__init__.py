@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Protocol
 from ..errors import ConfigError
 
 if TYPE_CHECKING:
+    from bs4 import Tag
+
     from ..discover import CategoryCrawl
     from ..http import Client
     from ..models import Extracted
@@ -37,6 +39,11 @@ class Platform(Protocol):
 
     def signed_in(self, html: str) -> bool:
         """Whether a fetched post page was rendered for a signed-in reader."""
+        ...
+
+    def article_body(self, html: str, boilerplate_prefixes: tuple[str, ...]) -> Tag | None:
+        """The article's HTML with clutter removed, as ``extract`` sees it; None if there is none.
+        The data quality report compares it with the extracted text."""
         ...
 
     def extract(

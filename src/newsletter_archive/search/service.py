@@ -42,7 +42,7 @@ from .fusion import (
     select_across_posts,
 )
 from .keyword import all_categories, all_sources, build_keyword_query, keyword_search, resolve_categories
-from .rerank import RerankerUnavailableError
+from .rerank import RerankerUnavailableError, document_text
 from .vector import vector_search
 
 log = logging.getLogger("newsletter_archive.search.service")
@@ -227,8 +227,7 @@ class _Row:
     post: PostRef
 
     def rerank_text(self) -> str:
-        head = f"{self.post.title} — {self.heading}" if self.heading else self.post.title
-        return f"{head}\n{self.body}"
+        return document_text(self.post.title, self.heading, self.body)
 
 
 # -- service ------------------------------------------------------------------------------------
