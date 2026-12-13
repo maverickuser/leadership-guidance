@@ -16,10 +16,10 @@
 
 ## 2. Preparation module and parent headings (PR 2)
 
-- [ ] 2.1 `search/prepare.py`: the steps from a cleaned post to its sections move out of `Indexer`, with no change in output (lld §5)
-- [ ] 2.2 `_SectionBuilder` records `parents`, including headings with no text of their own; `Section.parents` in both models; `Boilerplate.clean` keeps them (lld §2, §5)
-- [ ] 2.3 Schema: optional `parents`, version stays 2; `run_extract` rewrites a file when headings, levels or parents differ (lld §3)
-- [ ] 2.4 Tests: parents (empty `h2`, skipped level, back to a higher level), rewritten once and then left alone, fingerprints equal to values frozen from `main`; `db`: an index built by the old code stays fully unchanged
+- [x] 2.1 `search/prepare.py`: the steps from a cleaned post to its sections move out of `Indexer`, with no change in output (lld §5)
+- [x] 2.2 `_SectionBuilder` records `parents`, including headings with no text of their own; `Section.parents` in both models; `Boilerplate.clean` keeps them (lld §2, §5)
+- [x] 2.3 Schema: optional `parents`, version stays 2; `run_extract` rewrites a file when headings, levels or parents differ (lld §3)
+- [x] 2.4 Tests: parents (empty `h2`, skipped level, back to a higher level), rewritten once and then left alone, fingerprints equal to values frozen from `main`; `db`: an index built by the old code stays fully unchanged
 
 ## 3. Skip list and searchable subtitle, both off by default (PR 3)
 
@@ -80,5 +80,5 @@ Needs PRs 1–5 merged. Each item marked **(ask)** needs the user's yes first.
 - With the new settings off, the index is unchanged (PRs 1–5)
 - `/code-review high` run; fixes in a separate `Fix review findings on the <area>` commit
 - PR template filled; this file's items ticked in the same PR
-- The user merges; nothing is merged, force-pushed or skipped by the agent
+- Since 2026-12-13 the agent may merge a PR once it is reviewed and CI is green (the user said so after PR 1). PR 6 still waits for 6.6. Nothing is force-pushed or skipped
 - No questions, quotes, post text or site-specific headings committed

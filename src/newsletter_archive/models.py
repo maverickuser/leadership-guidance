@@ -85,6 +85,7 @@ class Section:
     heading: str | None
     level: int
     text: str
+    parents: list[str] = field(default_factory=list)  # the headings it sits under, outermost first
 
 
 @dataclass

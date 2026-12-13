@@ -146,12 +146,16 @@ def clean_body(body: Tag, extra_prefixes: tuple[str, ...] = (), remove: str = RE
 
 class _SectionBuilder:
     def __init__(self) -> None:
-        self.sections: list[tuple[str | None, int, list[str]]] = [(None, 0, [])]
+        self.sections: list[tuple[str | None, int, list[str], list[str]]] = [(None, 0, [], [])]
+        self._open: list[tuple[int, str]] = []  # the headings the next section sits under
 
     def heading(self, text: str, level: int) -> None:
         text = _squash(text)
         if text:
-            self.sections.append((text, level, []))
+            while self._open and self._open[-1][0] >= level:
+                self._open.pop()
+            self.sections.append((text, level, [], [h for _, h in self._open]))
+            self._open.append((level, text))
 
     def block(self, text: str) -> None:
         text = text.strip()
@@ -159,7 +163,9 @@ class _SectionBuilder:
             self.sections[-1][2].append(text)
 
     def build(self) -> list[Section]:
-        return [Section(h, lvl, "\n\n".join(blocks)) for h, lvl, blocks in self.sections if blocks]
+        """The sections that have text. A heading without any is dropped, but it stays in the
+        ``parents`` of the sections under it."""
+        return [Section(h, lvl, "\n\n".join(bl), parents) for h, lvl, bl, parents in self.sections if bl]
 
 
 def _xml_text(el: Any) -> str:
