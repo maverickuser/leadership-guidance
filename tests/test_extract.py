@@ -3,6 +3,8 @@ import logging
 
 import pytest
 from bs4 import BeautifulSoup
+from hypothesis import given
+from hypothesis import strategies as st
 
 import newsletter_archive.extract as ex
 from newsletter_archive.errors import ExtractError
@@ -327,3 +329,84 @@ def test_parents_with_skipped_and_out_of_order_levels():
         ("Back up", ["Top"]),
         ("Under", ["Top", "Back up"]),  # the blank h3 is not a heading
     ]
+
+
+# spec: content-extraction / Words stay apart
+def body_text(html, walker):
+    cleaned = BeautifulSoup(f"<section>{html}</section>", "lxml").section
+    if walker == "soup":
+        return "\n\n".join(s.text for s in sections_from_soup(cleaned))
+    xml = ex._trafilatura_xml(f"<html><body><article>{cleaned}</article></body></html>")
+    return "\n\n".join(s.text for s in ex.sections_from_trafilatura(xml))
+
+
+@pytest.mark.parametrize("walker", ["soup", "trafilatura"])
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        ("<p>One ends here.<br>Two starts here.</p>", "One ends here. Two starts here."),
+        ("<p>One<br/><br/>two</p>", "One two"),
+        (
+            "<ul><li>Parent item<ul><li>Child one</li><li>Child two</li></ul></li><li>Next</li></ul>",
+            "- Parent item Child one Child two\n- Next",
+        ),
+        ("<blockquote><p>First said.</p><p>Second said.</p></blockquote>", "First said. Second said."),
+        ("<p>They re<b>write</b> it, <em>twice</em>.</p>", "They rewrite it, twice."),
+        ("<p>See <a href='https://x.test/'>the link</a>, then go.</p>", "See the link, then go."),
+    ],
+)
+def test_words_stay_apart(html, expected, walker):
+    assert expected in body_text(f"{PARA}{html}{PARA}", walker)
+
+
+def test_xml_line_breaks_cells_and_code():
+    def text(inner):
+        [section] = ex.sections_from_trafilatura(f"<doc><main>{inner}</main></doc>")
+        return section.text
+
+    assert text("<p>One.<lb/>Two <hi>bo</hi>ld.<!-- note --> End.</p>") == "One. Two bold. End."
+    assert text("<table><row><cell>A<lb/>b</cell><cell><p>C</p><p>d</p></cell></row></table>") == "A b | C d"
+    assert text("<code>if x:<lb/>    go(<hi>y</hi>)<!-- note --></code>") == "if x:\n    go(y)"
+
+
+def test_html_code_and_comments_in_the_fallback():
+    html = "<pre>if x:<br>    go(<b>y</b>)<!-- note --></pre><p>One<!-- note --> two</p>"
+    assert body_text(html, "soup") == "if x:\n    go(y)\n\nOne two"
+
+
+def test_a_line_break_in_a_heading():
+    xml = '<doc><main><head rend="h2">Why<lb/>now</head><p>Text.</p></main></doc>'
+    assert ex.sections_from_trafilatura(xml)[0].heading == "Why now"
+    soup = BeautifulSoup("<section><h2>Why<br>now</h2><p>Text.</p></section>", "lxml").section
+    assert sections_from_soup(soup)[0].heading == "Why now"
+
+
+_INLINE = st.recursive(
+    st.text("abc .", min_size=1, max_size=6),
+    lambda inner: st.builds(
+        lambda tag, parts: f"<{tag}>{''.join(parts)}</{tag}>",
+        st.sampled_from(["hi", "ref", "item", "list", "p", "quote"]),
+        st.lists(st.one_of(inner, st.just("<lb/>")), min_size=1, max_size=4),
+    ),
+    max_leaves=12,
+)
+
+
+@given(st.lists(_INLINE, min_size=1, max_size=5))
+def test_only_whitespace_ever_changes(parts):
+    """The old rule kept every character but ran words together; the new one adds only spaces."""
+    from lxml import etree
+
+    el = etree.fromstring(f"<p>{''.join(parts)}</p>")
+    assert "".join(ex._xml_text(el).split()) == "".join("".join(el.itertext()).split())
+
+
+def test_the_quality_report_detector_agrees():
+    """The independent check in the data quality report fails the old rule and passes this one."""
+    from newsletter_archive.search.quality import joined_words, read_page
+
+    html = "<p>One ends.<br>Two starts.</p><ul><li>Parent<ul><li>Child</li></ul></li></ul>"
+    page = read_page(BeautifulSoup(f"<section>{html}</section>", "lxml").section)
+    assert joined_words(["One", "ends.Two", "starts.", "ParentChild"], page.words) == 2
+    for walker in ("soup", "trafilatura"):
+        assert joined_words(body_text(f"{PARA}{html}{PARA}", walker).split(), page.words) == 0

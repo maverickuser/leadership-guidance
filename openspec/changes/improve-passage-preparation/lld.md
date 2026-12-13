@@ -30,16 +30,14 @@ class Section:
     parents: list[str] = field(default_factory=list)   # outermost first
 
 # extract.py
-BREAK_TAGS = frozenset({"lb", "br", "item", "li", "list", "ul", "ol", "p", "quote", "blockquote",
-                        "row", "tr", "cell", "td", "th", "div", "section"})
-def _join(parts: Iterable[str | None]) -> str          # None marks a break; squashes whitespace
-def _xml_text(el) -> str                               # lxml tree from trafilatura
-def _soup_text(node: Tag) -> str                       # BeautifulSoup tree, same rule
-def _code_text(el) -> str                              # line breaks become "\n", nothing squashed
+BREAK_TAGS                                             # line breaks, lists, items, quotes, cells, paragraphs, headings
+def _xml_parts(el) / _html_parts(node) -> Iterator[str]   # text in reading order, a space around each break
+def _xml_text(el) / _html_text(node) -> str               # the same, whitespace squashed
+def _code_parts(el) / _html_code_parts(pre) -> Iterator[str]   # line breaks become "\n", nothing squashed
 ```
 
 - **Rule:** walk the tree in document order and emit a break before and after every element in `BREAK_TAGS`. Everything else is inline and emits only its text.
-- **Where it applies:** `_xml_text` in `sections_from_trafilatura`, and `_soup_text` in place of every `get_text(" ")` and heading `get_text()` in `sections_from_soup`. Code blocks use `_code_text`.
+- **Where it applies:** `_xml_text` in `sections_from_trafilatura`, and `_html_text` in place of every `get_text(" ")` and heading `get_text()` in `sections_from_soup`. Code blocks keep their own spacing.
 - **Parents:** `_SectionBuilder.heading(text, level)` pops open headings whose level is at or below the new one, records what is left as the new section's parents, then pushes the heading. `build()` still drops sections with no text.
   - A skipped level (`h2` then `h4`) is fine: the `h4`'s parent is the `h2`.
   - A heading with no words is ignored, as today.

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urljoin
@@ -168,8 +169,67 @@ class _SectionBuilder:
         return [Section(h, lvl, "\n\n".join(bl), parents) for h, lvl, bl, parents in self.sections if bl]
 
 
+# Elements the page shows apart from the text around them, in trafilatura's XML and in HTML.
+# Everything else is inline: bold, italics or a link inside a word must not split it.
+BREAK_TAGS = frozenset(
+    [
+        *("lb", "list", "item", "quote", "row", "cell", "head"),
+        *("br", "ul", "ol", "li", "blockquote", "tr", "td", "th", "table", "p", "div", "section"),
+        *("h1", "h2", "h3", "h4", "h5", "h6", "pre", "hr"),
+    ]
+)
+
+
+def _xml_parts(el: Any) -> Iterator[str]:
+    """The text inside a trafilatura element in reading order, with a space around every break."""
+    yield el.text or ""
+    for child in el:
+        apart = " " if child.tag in BREAK_TAGS else ""
+        yield apart
+        if isinstance(child.tag, str):  # not a comment
+            yield from _xml_parts(child)
+        yield apart
+        yield child.tail or ""
+
+
+def _html_parts(node: Tag) -> Iterator[str]:
+    """The same for an HTML tag."""
+    for child in node.children:
+        if isinstance(child, Tag):
+            apart = " " if child.name in BREAK_TAGS else ""
+            yield apart
+            yield from _html_parts(child)
+            yield apart
+        elif type(child) is NavigableString:  # not a comment
+            yield str(child)
+
+
 def _xml_text(el: Any) -> str:
-    return _squash("".join(str(t) for t in el.itertext()))
+    return _squash("".join(_xml_parts(el)))
+
+
+def _html_text(node: Tag) -> str:
+    return _squash("".join(_html_parts(node)))
+
+
+def _code_parts(el: Any) -> Iterator[str]:
+    """A code block: its own spacing is kept, and a line break stays a line break."""
+    yield el.text or ""
+    for child in el:
+        if child.tag == "lb":
+            yield "\n"
+        elif isinstance(child.tag, str):
+            yield from _code_parts(child)
+        yield child.tail or ""
+
+
+def _html_code_parts(pre: Tag) -> Iterator[str]:
+    """The same for an HTML tag."""
+    for node in pre.descendants:
+        if isinstance(node, Tag):
+            yield "\n" if node.name == "br" else ""
+        elif type(node) is NavigableString:  # not a comment
+            yield str(node)
 
 
 def sections_from_trafilatura(xml: str | None) -> list[Section] | None:
@@ -194,7 +254,7 @@ def sections_from_trafilatura(xml: str | None) -> list[Section] | None:
             rows = [" | ".join(_xml_text(c) for c in row.findall("cell")) for row in el.findall("row")]
             b.block("\n".join(r for r in rows if r.strip(" |")))
         elif tag == "code":
-            b.block("".join(str(t) for t in el.itertext()))
+            b.block("".join(_code_parts(el)))
         elif tag:
             b.block(_xml_text(el))
     return b.build()
@@ -214,24 +274,24 @@ def sections_from_soup(body: Tag) -> list[Section]:
                 continue
             m = HEADING_RE.match(child.name)
             if m:
-                b.heading(child.get_text(), int(m.group(1)))
+                b.heading(_html_text(child), int(m.group(1)))
             elif child.name in ("ul", "ol"):
-                items = [_squash(li.get_text(" ")) for li in child.find_all("li", recursive=False)]
+                items = [_html_text(li) for li in child.find_all("li", recursive=False)]
                 b.block("\n".join(f"- {i}" for i in items if i))
             elif child.name == "table":
                 rows = [
-                    " | ".join(_squash(c.get_text(" ")) for c in tr.find_all(["th", "td"]))
+                    " | ".join(_html_text(c) for c in tr.find_all(["th", "td"]))
                     for tr in child.find_all("tr")
                 ]
                 b.block("\n".join(r for r in rows if r.strip(" |")))
             elif child.name == "pre":
-                b.block(child.get_text())
+                b.block("".join(_html_code_parts(child)))
             elif child.name in ("p", "blockquote"):
-                b.block(_squash(child.get_text(" ")))
+                b.block(_html_text(child))
             elif child.find(BLOCK_TAGS):
                 walk(child)
             else:
-                b.block(_squash(child.get_text(" ")))
+                b.block(_html_text(child))
 
     walk(body)
     return b.build()

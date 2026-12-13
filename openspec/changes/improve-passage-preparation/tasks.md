@@ -56,8 +56,8 @@ Needs PRs 1–5 merged. Each item marked **(ask)** needs the user's yes first.
 
 ## 7. Words stay apart (PR 6: opened early, merged only after 6.6)
 
-- [ ] 7.1 `_xml_text`, `_soup_text` and `_code_text` with one rule for both extraction paths (lld §2)
-- [ ] 7.2 Tests: line breaks, nested lists, paragraphs in a quote, a partly bold word, code; property test that only whitespace changes; the detector from PR 5 fails the old function and passes the new one
+- [x] 7.1 `_xml_text`, `_soup_text` and `_code_text` with one rule for both extraction paths (lld §2)
+- [x] 7.2 Tests: line breaks, nested lists, paragraphs in a quote, a partly bold word, code; property test that only whitespace changes; the detector from PR 5 fails the old function and passes the new one
 - [ ] 7.3 Version B's results in the PR body
 
 ## 8. Go live (no PR; not on a Saturday)
