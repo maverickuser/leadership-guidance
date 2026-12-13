@@ -122,9 +122,9 @@ python scripts/data_quality.py [--config config.yaml] [--json out.json] [--befor
 
 - **Reads:** saved pages, post files and config. It opens no database connection and no network connection, and writes only the `--json` file.
 - **Joined words** (independent of §2): copy the cleaned page body, put spaces around every block tag and `<br>`, and take its words as the reference. An extracted word counts as joined when it isn't a reference word and equals 2 to 4 neighbouring reference words run together.
-- **Headings:** for each heading on the page, look for it (normalised) in the post's passage headings, paths or heading lines. Missing ones are counted as "lost", unless they are in a skipped section.
-- **No parent:** headings with a parent on the page whose passages don't carry that parent.
-- **Skip list:** passages whose section matches it. With an empty list this is 0, so the before-run passes the planned list with `--skip-headings FILE`.
+- **Headings:** for each heading on the page, look for it (normalised) in the post's passage headings, paths or heading lines. Missing ones are counted as "lost", once per post, unless they are in a skipped section or the boilerplate filter removed all their text. Measured 13 Dec 2026: 650 in 368 posts, and 22 with the path on (9 have no text under them, 13 the extractor drops).
+- **No parent:** passages whose heading always sits under another one on the page, but that don't carry it.
+- **Skip list:** sections that match it and are still indexed, including ones merged into another passage. The before-run passes the planned list with `--skip-headings FILE`, one heading per line.
 - **Subtitle:** posts with one, when `index_subtitle` is off or there is no summary setting.
 - **Cut short:** the pair text built by `format_pair` with a 20-word question, counted with the re-ranker's tokenizer from the local cache. If it isn't there, the line says "not measured".
 - **Output:** a table per source and in total, with `before → after` when `--before` is given. `--json` adds the affected post ids. No post text in either.

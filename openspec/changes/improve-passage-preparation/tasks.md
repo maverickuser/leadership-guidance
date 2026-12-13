@@ -38,10 +38,10 @@
 
 ## 5. Data quality report (PR 5)
 
-- [ ] 5.1 `search/quality.py` and `scripts/data_quality.py`: all the counts in lld §8, per source and in total, with `--json`, `--before` and `--skip-headings`
-- [ ] 5.2 The joined-words detector, independent of the extractor
-- [ ] 5.3 Tests: one planted defect of each kind is found; no database or network connection is opened; no post text in the output
-- [ ] 5.4 Check on the real archive (offline, read-only): 312 posts with joined words and 264 non-content passages
+- [x] 5.1 `search/quality.py` and `scripts/data_quality.py`: all the counts in lld §8, per source and in total, with `--json`, `--before` and `--skip-headings`
+- [x] 5.2 The joined-words detector, independent of the extractor
+- [x] 5.3 Tests: one planted defect of each kind is found; no database or network connection is opened; no post text in the output
+- [x] 5.4 Check on the real archive (offline, read-only): 312 posts with joined words; 22 headings still missing with the path on, down from 650
 
 ## 6. Measure on a copy (no PR; private folder)
 

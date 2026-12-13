@@ -104,6 +104,37 @@ class Qwen3Reranker:  # pragma: no cover - needs torch and the model; checked li
             return [float(x) for x in torch.nn.functional.log_softmax(pair, dim=1)[:, 1].exp().tolist()]
 
 
+def document_text(title: str, heading: str | None, body: str) -> str:
+    """The text the re-ranker reads for one result."""
+    return f"{title} — {heading}\n{body}" if heading else f"{title}\n{body}"
+
+
+def pair_counter(
+    model_name: str, cache_dir: Path
+) -> tuple[Callable[[Sequence[str]], list[int]], int]:  # pragma: no cover - needs transformers and the model
+    """(tokens per query + document pair, the most the re-ranker reads of one). Loads only the
+    tokenizer, and only from disk.
+
+    Raises:
+        RerankerUnavailableError: transformers isn't installed, or the model isn't downloaded.
+    """
+    if not is_cached(model_name, cache_dir):
+        raise RerankerUnavailableError("the re-ranker model isn't downloaded")
+    configure_hub(model_name, cache_dir)
+    try:
+        from transformers import AutoTokenizer
+
+        tokenizer = AutoTokenizer.from_pretrained(model_name, cache_dir=str(cache_dir), local_files_only=True)
+    except (ImportError, OSError) as e:
+        raise RerankerUnavailableError(f"can't load the re-ranker's tokenizer ({type(e).__name__})") from None
+    used = sum(len(tokenizer.encode(t, add_special_tokens=False)) for t in (PREFIX, SUFFIX))
+
+    def count(pairs: Sequence[str]) -> list[int]:
+        return [len(ids) for ids in tokenizer(list(pairs))["input_ids"]] if pairs else []
+
+    return count, MAX_TOKENS - used
+
+
 def is_cached(model_name: str, cache_dir: Path) -> bool:
     """True once the model has been downloaded into ``cache_dir`` (Hugging Face cache layout)."""
     snapshots = cache_dir / f"models--{model_name.replace('/', '--')}" / "snapshots"

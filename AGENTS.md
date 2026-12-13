@@ -9,7 +9,7 @@ Newsletter Archive is a personal command-line tool (`archive`). It saves posts t
 - `src/newsletter_archive/`: the CLI (`cli.py`), the scraping stages (`discover`, `fetch`, `extract`), storage, and `platforms/` (Ghost, Substack).
 - `src/newsletter_archive/search/`: indexing, keyword and vector retrieval, fusion, re-ranking, and the evaluation code.
 - `tests/`: offline unit tests and fakes (`tests/fakes.py`). Also `tests/search/` (Postgres integration tests marked `db`) and `tests/integration/` (end-to-end CLI tests against a fake site).
-- `scripts/`: `check_safety.py`, `make_fixtures.py`, `eval_search.py`, `scheduled-run.sh`.
+- `scripts/`: `check_safety.py`, `make_fixtures.py`, `eval_search.py`, `data_quality.py`, `scheduled-run.sh`.
 - `openspec/`: `specs/` holds the current requirements; `changes/` holds work in progress and the archive.
 
 ## Rules that never bend

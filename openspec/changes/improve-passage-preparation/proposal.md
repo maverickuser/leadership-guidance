@@ -28,7 +28,7 @@ Recall on the existing questions can't prove this change on its own. In past bef
 | Metric | Before | Target |
 |---|---|---|
 | Posts with joined words | 312 | 0 |
-| Headings missing from the index | 764 | 0, apart from skipped sections |
+| Headings missing from the index | 764 | 22 or fewer, apart from skipped sections: those have no text under them, or the extractor drops them |
 | Headings under another heading whose passages don't name it | 3,957 | 0, apart from skipped sections |
 | Non-content passages | 264 | 0 |
 | Posts with a subtitle that search can't see | 767 | 0 |

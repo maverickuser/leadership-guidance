@@ -46,6 +46,16 @@ def matching_sections(sections: Iterable[Section], skip_headings: Sequence[str])
     )
 
 
+def sections_to_skip(
+    sections: Sequence[Section], skip_headings: Sequence[str]
+) -> tuple[tuple[int, ...], bool]:
+    """(positions to leave out, whether every section matched). When every section matches,
+    nothing is left out: a post is never emptied by the skip list."""
+    matched = matching_sections(sections, skip_headings)
+    everything = bool(matched) and len(matched) == len(sections)
+    return ((), True) if everything else (matched, False)
+
+
 def split_passages(clean_sections: Sequence[Section], search: SearchConfig) -> list[Chunk]:
     """A cleaned post's passages, with the configured sizes."""
     return chunk_sections(

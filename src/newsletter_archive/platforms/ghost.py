@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from bs4 import BeautifulSoup, Tag
+
 from ..discover import CategoryCrawl, crawl_categories, post_urls_from_sitemap
-from ..extract import extract_post
+from ..extract import clean_body, extract_post, find_body
 from ..fetch import SIGNED_IN_MARKER, fetch_url_for
 from ..http import Client
 from ..models import Extracted
@@ -26,6 +28,10 @@ class GhostPlatform:
 
     def signed_in(self, html: str) -> bool:
         return SIGNED_IN_MARKER in html
+
+    def article_body(self, html: str, boilerplate_prefixes: tuple[str, ...]) -> Tag | None:
+        body = find_body(BeautifulSoup(html, "lxml"))
+        return clean_body(body, boilerplate_prefixes) if body is not None else None
 
     def extract(
         self, html: str, page_url: str, boilerplate_prefixes: tuple[str, ...], min_word_count: int
