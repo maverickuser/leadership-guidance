@@ -10,14 +10,20 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from newsletter_archive.search import chunking
-from newsletter_archive.search.chunking import Chunk, chunk_sections, merge_small_sections
+from newsletter_archive.search.chunking import (
+    Chunk,
+    chunk_sections,
+    heading_path_matters,
+    merge_small_sections,
+)
 from newsletter_archive.search.models import Section
 from newsletter_archive.search.text import words
-from newsletter_archive.search.versions import CHUNKER_VERSION
+from newsletter_archive.search.versions import CHUNKER_VERSION, HEADING_PATH_VERSION
 
 from .textgen import WORDS, paragraph, section_text
 
 GOLDEN = Path(__file__).parent / "golden" / "chunks.json"
+GOLDEN_PATHS = Path(__file__).parent / "golden" / "chunks-heading-path.json"
 
 
 def _all_words(sections):
@@ -190,3 +196,96 @@ def test_golden_snapshot_matches_chunker_version():
         )
         pytest.fail("CHUNKER_VERSION bumped: regenerate the golden file with UPDATE_GOLDEN=1")
     assert stored["chunker_version"] == CHUNKER_VERSION, "regenerate the golden file with UPDATE_GOLDEN=1"
+
+
+# --- heading path (openspec improve-passage-preparation) ----------------------------------------
+
+
+def _texts(sections, **kw):
+    return [(s.heading, s.text) for s in merge_small_sections(sections, **kw)]
+
+
+BIG = paragraph(random.Random(7), 60)
+
+
+def test_an_untitled_section_keeps_no_heading_when_a_short_one_joins_its_end():
+    sections = [Section(None, BIG), Section("B", "Short end.")]
+    assert _texts(sections) == [(None, f"{BIG}\n\nShort end.")]
+    assert _texts(sections, heading_path=True) == [(None, f"{BIG}\n\nB\n\nShort end.")]
+
+
+# spec: search-indexing / Passages / Merged heading kept
+def test_a_merged_heading_stays_in_the_text():
+    sections = [Section("Agendas", "Short one."), Section("Notes", BIG), Section("End", "Short end.")]
+    assert _texts(sections) == [("Agendas", f"Short one.\n\n{BIG}\n\nShort end.")]
+    assert _texts(sections, heading_path=True) == [
+        ("Agendas", f"Short one.\n\nNotes\n\n{BIG}\n\nEnd\n\nShort end.")
+    ]
+    [chunk] = chunk_sections(sections, heading_path=True)
+    assert chunk.heading == "Agendas" and chunk.path == ("Agendas",)
+    assert chunk.word_count == 2 + 1 + 60 + 1 + 2  # the heading lines count towards the limit
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "line"),
+    [
+        (("Pay", "Bonuses"), ("Pay", "Equity"), "Equity"),
+        (("Pay", "Bonuses"), ("Hiring", "Loops"), "Hiring > Loops"),
+        (("Pay",), ("Pay", "Bonuses"), "Bonuses"),
+        (("Pay",), ("Pay",), None),  # the same heading twice: nothing to add
+    ],
+)
+def test_the_line_leaves_out_what_the_path_already_says(first, second, line):
+    a, b = Section(first[-1], "Short one.", first[:-1]), Section(second[-1], BIG, second[:-1])
+    [merged] = merge_small_sections([a, b], heading_path=True)
+    assert merged.path == first
+    assert merged.text == "\n\n".join(p for p in ("Short one.", line, BIG) if p)
+
+
+def test_an_untitled_intro_takes_the_next_heading_and_its_path():
+    sections = [Section(None, "Short."), Section("Agendas", BIG, ("Running meetings",))]
+    [chunk] = chunk_sections(sections, heading_path=True)
+    assert chunk.path == ("Running meetings", "Agendas") and chunk.text == f"Short.\n\n{BIG}"
+    assert chunk_sections(sections)[0].path == ()
+
+
+def test_when_the_heading_path_matters():
+    plain = [Section(None, BIG), Section("A", BIG), Section("B", BIG)]
+    assert not heading_path_matters(plain)
+    assert heading_path_matters([*plain, Section("C", BIG, ("B",))])
+    assert heading_path_matters([*plain, Section("C", "Short end.")])
+    assert not heading_path_matters([Section(None, "Short."), Section("A", BIG)])
+
+
+@settings(max_examples=100, deadline=None)
+@given(st.lists(_SECTION, max_size=6), st.integers(20, 300))
+def test_heading_path_only_adds_heading_lines(sections, chunk_words):
+    plain = merge_small_sections(sections)
+    full = merge_small_sections(sections, heading_path=True)
+    assert [s.heading for s in plain] == [s.heading for s in full]  # the same sections merge
+    for a, b in zip(plain, full, strict=True):
+        added = [p for p in b.text.split("\n\n") if p in ("Intro", "Why", "How")]
+        assert len(words(b.text)) == len(words(a.text)) + len(added)
+    chunks = chunk_sections(sections, chunk_words, 0, heading_path=True)
+    assert all(c.word_count <= chunk_words for c in chunks)
+    assert _new_words(chunks) == [w for s in full for w in words(s.text)]
+
+
+def test_golden_snapshot_with_the_heading_path():
+    def nested(secs):
+        return [Section(s.heading, s.text, ("Top",) if i % 2 else ()) for i, s in enumerate(secs)]
+
+    posts = [
+        [
+            [c.n, list(c.path), c.word_count, hashlib.sha256(c.text.encode()).hexdigest()[:16]]
+            for c in chunk_sections(nested(secs), heading_path=True)
+        ]
+        for secs in _golden_posts()
+    ]
+    snapshot = {"versions": [CHUNKER_VERSION, HEADING_PATH_VERSION], "posts": posts}
+    if os.environ.get("UPDATE_GOLDEN") == "1":
+        GOLDEN_PATHS.write_text(json.dumps(snapshot, indent=1) + "\n", encoding="utf-8")
+    assert json.loads(GOLDEN_PATHS.read_text(encoding="utf-8")) == snapshot, (
+        "heading-path output changed: bump HEADING_PATH_VERSION in search/versions.py, then "
+        "regenerate with UPDATE_GOLDEN=1 pytest tests/search/test_chunking.py"
+    )

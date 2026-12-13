@@ -14,9 +14,10 @@ from collections.abc import Sequence
 from typing import Any
 
 from ..config import SearchConfig
+from .chunking import heading_path_matters
 from .embeddings import input_format
 from .models import Post, Section
-from .versions import CHUNKER_VERSION, SUMMARY_PROMPT_VERSION
+from .versions import CHUNKER_VERSION, HEADING_PATH_VERSION, SUMMARY_PROMPT_VERSION
 
 
 def fingerprint_payload(
@@ -30,13 +31,17 @@ def fingerprint_payload(
     configured one). Only its input format version is included, so a Gemini version's
     fingerprints stay the same whatever model the config names.
 
-    ``skipped`` and ``index_subtitle`` are added only when they change this post's rows, so
+    ``skipped``, ``heading_path`` and ``index_subtitle`` are added only when they change this post's rows, so
     switching one on re-indexes just the posts it affects, and leaving both off re-indexes none.
     """
     summaries = search.summaries
     extra: dict[str, Any] = {}
     if skipped:
         extra["skipped"] = list(skipped)
+    if search.heading_path:
+        indexed = [s for i, s in enumerate(clean_sections) if i not in set(skipped)]
+        if heading_path_matters(indexed):
+            extra["heading_path"] = [HEADING_PATH_VERSION, [list(s.path) for s in indexed]]
     if search.index_subtitle and summaries.enabled and post.subtitle:
         extra["index_subtitle"] = True
     return extra | {

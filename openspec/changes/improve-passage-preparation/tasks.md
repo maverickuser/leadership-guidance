@@ -31,10 +31,10 @@
 
 ## 4. Heading path, off by default (PR 4)
 
-- [ ] 4.1 Setting `search.heading_path`; `Chunk.path`; merged headings kept as lines; `HEADING_PATH_VERSION` (lld §6)
-- [ ] 4.2 `heading_line`, `fit_path`; the path in the embedding input and `search_heading`; results and the re-ranker keep the short heading (lld §5, §7)
-- [ ] 4.3 Fingerprint key `heading_path`; the note for post files with no `parents` yet (lld §10)
-- [ ] 4.4 Tests: today's golden files unchanged with the path off, new golden files with it on, no words lost in merging, over-long paths; `db`: a parent-heading word finds the passage
+- [x] 4.1 Setting `search.heading_path`; `Chunk.path`; merged headings kept as lines; `HEADING_PATH_VERSION` (lld §6)
+- [x] 4.2 `heading_line`, `fit_path`; the path in the embedding input and `search_heading`; results and the re-ranker keep the short heading (lld §5, §7)
+- [x] 4.3 Fingerprint key `heading_path`; the note for post files with no `parents` yet (lld §10)
+- [x] 4.4 Tests: today's golden files unchanged with the path off, new golden files with it on, no words lost in merging, over-long paths; `db`: a parent-heading word finds the passage
 
 ## 5. Data quality report (PR 5)
 

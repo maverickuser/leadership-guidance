@@ -353,3 +353,20 @@ def test_a_subtitle_word_finds_the_summary_and_returns_it_unchanged(db_config):
     [hit] = [r for r in results if r.id == "main/with#summary"]
     assert hit.kind == "summary" and hit.found_by in ("keyword", "both")
     assert "sabbatical" not in hit.text
+
+
+# openspec improve-passage-preparation: Found by a parent heading
+def test_a_parent_heading_word_finds_the_passage(db_config):
+    from .archive import record, small_config
+    from .test_mcp_server import index, make_service
+
+    recs = [record("nested", 1), record("other", 2)]
+    for r in recs:
+        for s in r["sections"]:
+            s["parents"] = []
+    recs[0]["sections"][1]["parents"] = ["Zebra meetings"]
+    cfg = small_config(db_config, heading_path=True, fusion_weights={"keyword": 10.0, "semantic": 0.1})
+    index(cfg, recs)
+    results = make_service(cfg).search(SearchRequest.create("zebra")).results
+    found = [r for r in results if r.found_by in ("keyword", "both")]
+    assert [r.heading for r in found] == ["Part 0"] and "Zebra" not in found[0].text

@@ -331,4 +331,4 @@ def test_saved_settings_hold_no_host_path_or_key():
 
     saved = result_settings(SearchConfig())
     assert saved["candidates"] == 100 and saved["chunk_words"] == 300 and saved["summaries"] is True
-    assert not {k for k in saved if k.startswith("db_") or "path" in k or "key" in k}
+    assert not {k for k in saved if k.startswith("db_") or k == "local_model_path" or "key" in k}

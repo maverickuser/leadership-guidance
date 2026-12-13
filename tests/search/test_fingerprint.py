@@ -122,3 +122,23 @@ def test_new_settings_change_only_the_posts_they_affect():
     )
     skipped = [post_fingerprint(POST, SECTIONS, SEARCH, skipped=s) for s in ((), (0,), (1,))]
     assert skipped[0] == fp() and len(set(skipped)) == 3
+
+
+def test_heading_path_changes_only_posts_it_affects():
+    on = replace(SEARCH, heading_path=True)
+    big = " ".join(["word"] * 60)
+    flat = [Section("A", big), Section("B", big)]
+    nested = [Section("A", big), Section("B", big, ("A",))]
+    assert fp(sections=flat, search=on) == fp(sections=flat)
+    assert fp(sections=nested) == fp(sections=flat)  # off: parents don't count
+    assert fp(sections=nested, search=on) != fp(sections=nested)
+    # the only nested section is skipped, so the path no longer matters
+    assert post_fingerprint(POST, nested, on, skipped=(1,)) == post_fingerprint(
+        POST, nested, SEARCH, skipped=(1,)
+    )
+
+
+def test_files_without_parents_are_recognised():
+    assert not POST.parents_known
+    record = {**RECORD, "sections": [{**s, "parents": []} for s in RECORD["sections"]]}
+    assert Post.from_record(record).parents_known

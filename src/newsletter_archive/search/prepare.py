@@ -11,9 +11,11 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from ..config import SearchConfig
 from .boilerplate import Boilerplate, find_boilerplate
-from .chunking import Chunk, chunk_sections
+from .chunking import Chunk, chunk_sections, heading_line
 from .models import Post, Section
-from .text import normalize_for_matching
+from .text import EMBED_PREFIX_CHARS, normalize_for_matching
+
+PREFIX_LABEL_CHARS = 20  # "title: … | text: …\\n" around the title and heading
 
 
 def boilerplate_by_source(posts: Mapping[str, Post], search: SearchConfig) -> dict[str, Boilerplate]:
@@ -43,4 +45,16 @@ def matching_sections(sections: Iterable[Section], skip_headings: Sequence[str])
 
 def split_passages(clean_sections: Sequence[Section], search: SearchConfig) -> list[Chunk]:
     """A cleaned post's passages, with the configured sizes."""
-    return chunk_sections(list(clean_sections), search.chunk_words, search.chunk_overlap_words)
+    return chunk_sections(
+        clean_sections, search.chunk_words, search.chunk_overlap_words, heading_path=search.heading_path
+    )
+
+
+def fit_path(title: str, path: Sequence[str]) -> str:
+    """The heading path as it is embedded. If it doesn't fit beside the title it loses its
+    outermost headings first, and is cut only when the last one is still too long, so the
+    passage text always fits."""
+    room = max(0, EMBED_PREFIX_CHARS - PREFIX_LABEL_CHARS - len(title))
+    while len(path) > 1 and len(heading_line(path)) > room:
+        path = path[1:]
+    return heading_line(path)[:room]
