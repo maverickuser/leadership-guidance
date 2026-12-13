@@ -7,12 +7,13 @@ passages.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from ..config import SearchConfig
 from .boilerplate import Boilerplate, find_boilerplate
 from .chunking import Chunk, chunk_sections
 from .models import Post, Section
+from .text import normalize_for_matching
 
 
 def boilerplate_by_source(posts: Mapping[str, Post], search: SearchConfig) -> dict[str, Boilerplate]:
@@ -27,6 +28,17 @@ def boilerplate_by_source(posts: Mapping[str, Post], search: SearchConfig) -> di
         )
         for source, group in sorted(by_source.items())
     }
+
+
+def matching_sections(sections: Iterable[Section], skip_headings: Sequence[str]) -> tuple[int, ...]:
+    """Positions of the sections under a listed heading: their own or any above them. Whole
+    headings are compared, ignoring case, accents and punctuation."""
+    listed = {normalize_for_matching(h) for h in skip_headings}
+    return tuple(
+        i
+        for i, sec in enumerate(sections)
+        if any(normalize_for_matching(h) in listed for h in (*sec.parents, sec.heading or ""))
+    )
 
 
 def split_passages(clean_sections: Sequence[Section], search: SearchConfig) -> list[Chunk]:

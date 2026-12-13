@@ -109,3 +109,16 @@ def test_parents_do_not_change_the_fingerprint():
     # pinned from main before this change
     local = post_fingerprint(post, list(post.sections), SEARCH, LOCAL)
     assert local == "51c6dfe69851c37e5dd0bc4d7d603a785497d5aaafdf473ac6979ac41dd0dc2b"
+
+
+def test_new_settings_change_only_the_posts_they_affect():
+    on = replace(SEARCH, index_subtitle=True, skip_headings=("Timestamps",))
+    assert fp(search=on) == fp()  # no subtitle, nothing skipped
+    with_subtitle = replace(POST, subtitle="A subtitle")
+    assert fp(with_subtitle, search=on) != fp(with_subtitle)
+    no_summaries = replace(SEARCH, summaries=SummaryConfig(enabled=False))
+    assert fp(with_subtitle, search=replace(no_summaries, index_subtitle=True)) == fp(
+        with_subtitle, search=no_summaries
+    )
+    skipped = [post_fingerprint(POST, SECTIONS, SEARCH, skipped=s) for s in ((), (0,), (1,))]
+    assert skipped[0] == fp() and len(set(skipped)) == 3

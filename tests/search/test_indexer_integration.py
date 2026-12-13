@@ -550,3 +550,66 @@ def test_parent_headings_leave_the_index_unchanged(cfg, conn):
     write_archive(cfg, recs)
     report, emb, summ, _ = run(cfg, conn)
     assert (report.unchanged, report.indexed) == (3, []) and emb.batches == [] and summ.calls == []
+
+
+# openspec improve-passage-preparation: Skipped sections; Searchable subtitles
+def skip_records():
+    recs = [record(f"p{i}", i) for i in range(4)]
+    recs[1]["sections"][2]["heading"] = "TIMESTAMPS:"
+    recs[2]["sections"][1]["heading"] = "How to read timestamps"
+    for s in recs[3]["sections"]:
+        s["heading"] = "Timestamps"
+    return recs
+
+
+def test_skip_list_reindexes_only_the_posts_it_affects(cfg, conn):
+    recs = skip_records()
+    write_archive(cfg, recs)
+    run(cfg, conn)
+    before = dict(rows(conn, "SELECT passage_id, body FROM idx_g1.passages"))
+    skipping = small_config(cfg, skip_headings=("Timestamps",))
+    report, _, summ, _ = run(skipping, conn)
+    assert report.indexed == ["main/p1"] and report.unchanged == 3
+    assert summ.calls == []  # the summary is still written from the whole post
+    after = dict(rows(conn, "SELECT passage_id, body FROM idx_g1.passages"))
+    hidden = recs[1]["sections"][2]["text"].split("\n\n")[0][:60]
+    assert any(hidden in b for b in before.values()) and not any(hidden in b for b in after.values())
+    kept = recs[1]["sections"][3]["text"].split("\n\n")[0][:60]
+    assert any(kept in b for b in after.values())
+    text = "\n".join(report.lines())
+    assert "Sections left out by search.skip_headings: 1" in text
+    assert "every section of main/p3 is on search.skip_headings; it is indexed in full" in text
+    # and back again
+    assert run(cfg, conn)[0].indexed == ["main/p1"]
+    assert dict(rows(conn, "SELECT passage_id, body FROM idx_g1.passages")) == before
+
+
+def test_subtitle_is_searched_through_the_summary_row_only(cfg, conn):
+    recs = [record("with", 1), record("without", 2)]
+    recs[0]["subtitle"] = "On taking a sabbatical"
+    write_archive(cfg, recs)
+    run(cfg, conn)
+    sql = "SELECT passage_id, heading, search_heading, body FROM idx_g1.passages"
+    before = {r[0]: r for r in rows(conn, sql)}
+    report, emb, summ, _ = run(small_config(cfg, index_subtitle=True), conn)
+    assert report.indexed == ["main/with"] and summ.calls == []
+    after = {r[0]: r for r in rows(conn, sql)}
+    assert {k for k in after if after[k] != before[k]} == {"main/with#summary"}
+    _, heading, search_heading, body = after["main/with#summary"]
+    assert (heading, search_heading) == (None, "On taking a sabbatical")
+    assert body == before["main/with#summary"][3] and "sabbatical" not in body
+    # only the summary's input is new: the passages' vectors are reused
+    assert [t for b in emb.batches for t in b if "sabbatical" not in t] == []
+    assert len([t for b in emb.batches for t in b]) == 1
+
+
+def test_subtitle_is_kept_when_only_the_summary_is_written(cfg, conn):
+    rec = record("late", 1)
+    rec["subtitle"] = "On taking a sabbatical"
+    write_archive(cfg, [rec])
+    on = small_config(cfg, index_subtitle=True)
+    run(on, conn, summarizer=FakeSummarizer(fail={rec["title"]}))
+    assert rows(conn, "SELECT 1 FROM idx_g1.passages WHERE kind = 'summary'") == []
+    run(on, conn)
+    [(heading,)] = rows(conn, "SELECT search_heading FROM idx_g1.passages WHERE kind = 'summary'")
+    assert heading == "On taking a sabbatical"

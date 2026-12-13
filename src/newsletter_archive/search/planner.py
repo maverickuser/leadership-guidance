@@ -32,6 +32,13 @@ class Prepared:
     sections: list[Section]
     fingerprint: str
     loss_fraction: float = 0.0
+    skipped: tuple[int, ...] = ()  # positions in ``sections`` left out of the passages
+
+    @property
+    def indexed(self) -> list[Section]:
+        """The sections that become passages. The summary is still written from all of
+        ``sections``, so changing the skip list never costs a new summary."""
+        return [s for i, s in enumerate(self.sections) if i not in self.skipped]
 
 
 @dataclass(frozen=True)
