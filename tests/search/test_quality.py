@@ -14,6 +14,8 @@ from newsletter_archive.models import Manifest, ManifestEntry
 from newsletter_archive.platforms import get_platform
 from newsletter_archive.search import db, quality
 from newsletter_archive.search.chunking import Chunk
+from newsletter_archive.search.models import Post, Section
+from newsletter_archive.search.planner import Prepared
 from newsletter_archive.search.quality import (
     METRICS,
     QualityError,
@@ -26,7 +28,7 @@ from newsletter_archive.search.quality import (
     run,
 )
 from newsletter_archive.search.rerank import RerankerUnavailableError, document_text, pair_counter
-from newsletter_archive.store import run_extract, write_text_atomic
+from newsletter_archive.store import load_manifest, run_extract, save_manifest, write_text_atomic
 
 BASE = "https://www.example.com"
 PARA = " ".join(f"filler{i}" for i in range(60))
@@ -267,3 +269,75 @@ def test_the_script_runs(archive, monkeypatch, capsys):
 def test_pair_counter_needs_the_downloaded_model(tmp_path):
     with pytest.raises(RerankerUnavailableError, match="isn't downloaded"):
         pair_counter("Qwen/Qwen3-Reranker-0.6B", tmp_path)
+
+
+# -- cases from review ---------------------------------------------------------------------------
+
+
+def add_post(cfg, slug, html):
+    source = cfg.only_source()
+    manifest = load_manifest(source.manifest_path)
+    manifest.entries[slug] = ManifestEntry(url=f"{BASE}/{slug}", slug=slug, status="fetched")
+    write_text_atomic(source.raw_dir / f"{slug}.html", html)
+    assert run_extract(cfg, manifest).failed == 0
+    return f"main/{slug}"
+
+
+def test_a_merged_passage_is_judged_by_the_section_it_starts_in(archive):
+    long = ". ".join(" ".join(["Filler", *["word"] * 9]) for _ in range(60))
+    pid = add_post(
+        archive, "merged", page("M", f"<h2>A</h2><h3>B</h3><p>Two words.</p><h2>C</h2><p>{long}.</p>")
+    )
+    report = measure(with_search(archive, heading_path=True), workers=1)
+    assert pid not in report.counts["no_path"] and pid not in report.counts["lost_headings"]
+
+
+def test_a_parent_of_boilerplate_only_is_not_lost():
+    post = Post("main/x", "X", BASE, "ok", (Section("Links", "footer", ("About",)), Section("One", "Text.")))
+    kept = Prepared(post, [post.sections[1]], "")
+    assert quality._emptied(post, kept) == {"About", "Links"}
+
+
+def test_joined_words_in_a_heading_without_its_own_section(archive):
+    pid = add_post(archive, "brk", page("B", f"<h2>Running meetings</h2><h3>Agendas</h3><p>{PARA}</p>"))
+    edit(archive, "brk", lambda r: r["sections"][0].update(parents=["Runningmeetings"]))
+    assert measure(archive, workers=1).counts["joined_words"] == {pid: 1}
+
+
+def test_old_files_and_kept_posts_are_noted(archive):
+    edit(archive, "nested", lambda r: [s.pop("parents") for s in r["sections"]])
+    source = archive.only_source()
+    manifest = load_manifest(source.manifest_path)
+    manifest.entries["clean"].status = "failed"
+    save_manifest(manifest, source.manifest_path)
+    notes = "\n".join(measure(archive, ("x",), workers=1).notes)
+    assert "1 posts have no parent headings yet" in notes
+    assert "not counted, though still in the index: main/clean" in notes
+
+
+def test_a_fully_listed_post_still_shows_its_lost_headings(archive):
+    body = f"<h2>Links</h2><p>Short one.</p><h2>References</h2><p>{PARA}</p>"
+    pid = add_post(archive, "listed", page("L", body))
+    on = with_search(archive, skip_headings=("Links", "References"))
+    assert measure(on, workers=1).counts["lost_headings"][pid] == 1
+
+
+def test_a_heading_holding_the_path_separator_is_found():
+    body = read_page(article("<h2>P</h2><h3>Good &gt; Great</h3>"))
+    assert check_headings(body, [Chunk(0, "P", "Intro.\n\nP > Good > Great\n\nText.", 6)], ())[0] == 0
+
+
+def test_a_page_that_breaks_the_parser_is_listed(archive, monkeypatch):
+    def broken(article):
+        raise RecursionError("too deep")
+
+    monkeypatch.setattr(quality, "read_page", broken)
+    assert sorted(measure(archive, workers=1).not_checked) == ["main/clean", "main/nested"]
+
+
+def test_a_bad_json_path_is_reported_before_measuring(archive, tmp_path, monkeypatch, capsys):
+    assert run(archive, json_path=tmp_path, tokenizer=False, workers=1) == 1  # a folder
+    assert "can't write" in capsys.readouterr().err
+    monkeypatch.setattr(quality, "measure", lambda *a: pytest.fail("measured first"))
+    assert run(archive, json_path=tmp_path / "none" / "q.json", tokenizer=False, workers=1) == 1
+    assert "create it first" in capsys.readouterr().err

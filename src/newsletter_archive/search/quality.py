@@ -115,7 +115,12 @@ def _shown(chunks: Iterable[Chunk]) -> set[str]:
     for c in chunks:
         found.update(normalize_for_matching(h) for h in (*c.path, c.heading or ""))
         for para in paragraphs(c.text):
-            found.update(normalize_for_matching(p) for p in (para, *para.split(" > ")))
+            names = para.split(" > ")  # a heading may hold " > " itself, so try every run
+            found.update(
+                normalize_for_matching(" > ".join(names[i:j]))
+                for i in range(len(names))
+                for j in range(i + 1, len(names) + 1)
+            )
     return found
 
 
@@ -133,16 +138,16 @@ def check_headings(
     }
     top_level = {normalize_for_matching(h.heading or "") for h in page.headings if not h.parents}
     nested = {normalize_for_matching(h.heading or "") for h in page.headings} - top_level
-    no_path = sum(
-        1 for c in chunks if c.heading and len(c.path) < 2 and normalize_for_matching(c.heading) in nested
-    )
+    # After a merge, a passage can start in a later section than the one its heading names.
+    names = [c.path[-1] if c.path else c.heading for c in chunks if len(c.path) < 2]
+    no_path = sum(1 for name in names if name and normalize_for_matching(name) in nested)
     removed = {normalize_for_matching(h) for h in boilerplate}
     return len(wanted - {""} - removed - shown), no_path
 
 
 def _emptied(post: Post, prepared: Prepared) -> set[str]:
     """Headings whose whole section was boilerplate, so nothing is left to index under them."""
-    return {s.heading for s in post.sections if s.heading} - {h for s in prepared.sections for h in s.path}
+    return {h for s in post.sections for h in s.path} - {h for s in prepared.sections for h in s.path}
 
 
 # -- the report ----------------------------------------------------------------------------------
@@ -224,18 +229,26 @@ class _PageJob:
     words: tuple[str, ...]  # the post file's words
 
 
+def _file_words(post: Post) -> tuple[str, ...]:
+    """Every word of a post file, with each heading that has no section of its own once."""
+    own = {s.heading for s in post.sections}
+    above = dict.fromkeys(h for s in post.sections for h in s.parents if h not in own)
+    texts = [*above, *(t for s in post.sections for t in (s.heading or "", s.text))]
+    return tuple(w for t in texts for w in t.split())
+
+
 def _check_page(job: _PageJob) -> tuple[str, Page | None, int]:
     """(post id, the page's headings, joined words). Runs in a worker process; the page is None
-    when it is missing or has no article."""
+    when it is missing, has no article or can't be parsed."""
     try:
         html = job.raw.read_text(encoding="utf-8")
         article = get_platform(job.platform).article_body(html, job.prefixes)
-    except (OSError, ValueError, ArchiveError):
-        article = None
-    if article is None:
+        if article is None:
+            return job.post_id, None, 0
+        page = read_page(article)
+        return job.post_id, Page((), page.headings), joined_words(job.words, page.words)
+    except Exception:  # one bad page must not stop the report; it is listed as not checked
         return job.post_id, None, 0
-    page = read_page(article)
-    return job.post_id, Page((), page.headings), joined_words(job.words, page.words)
 
 
 def prepared_posts(config: Config, posts: dict[str, Post]) -> dict[str, Prepared]:
@@ -261,10 +274,21 @@ def measure(
     made before the list is switched on can show what it will remove.
     """
     s = config.search
-    posts, failed, _ = load_posts(config)
+    posts, failed, kept = load_posts(config)
     if not posts:
         raise QualityError("no post files found; run `archive extract` first")
     report = QualityReport(not_checked=sorted(failed))
+    if kept:
+        report.notes.append(
+            f"not counted, though still in the index: {', '.join(sorted(kept))} (their last fetch or "
+            "extraction failed)"
+        )
+    old = sum(not p.parents_known for p in posts.values())
+    if old:
+        report.notes.append(
+            f"{old} posts have no parent headings yet, so sections under a skip-list heading may be "
+            "missed; run `archive extract`"
+        )
     listed = skip_headings or s.skip_headings
     sources = {src.id: src for src in config.sources}
     prepared = prepared_posts(config, posts)
@@ -272,9 +296,8 @@ def measure(
 
     def job(pid: str, post: Post) -> _PageJob:
         src = sources[post.source]
-        words = tuple(w for sec in post.sections for w in (*(sec.heading or "").split(), *sec.text.split()))
         raw = src.raw_path(pid.split("/", 1)[1])
-        return _PageJob(pid, src.platform, raw, src.boilerplate_prefixes, words)
+        return _PageJob(pid, src.platform, raw, src.boilerplate_prefixes, _file_words(post))
 
     jobs = [job(pid, post) for pid, post in posts.items()]
     for metric in METRICS:
@@ -295,9 +318,9 @@ def measure(
         if page is None:
             report.not_checked.append(pid)
             continue
-        lost, no_path = check_headings(
-            page, chunks[pid], s.skip_headings, _emptied(posts[pid], prepared[pid])
-        )
+        # A post whose every section matches the list is indexed in full: nothing was skipped.
+        skipped = s.skip_headings if prepared[pid].skipped else ()
+        lost, no_path = check_headings(page, chunks[pid], skipped, _emptied(posts[pid], prepared[pid]))
         report.add("joined_words", pid, joined)
         report.add("lost_headings", pid, lost)
         report.add("no_path", pid, no_path)
@@ -344,6 +367,8 @@ def run(
 ) -> int:
     """Make and print the report; returns the exit code."""
     try:
+        if json_path and not json_path.parent.is_dir():
+            raise QualityError(f"the folder for {json_path} doesn't exist; create it first")
         before = load_report(before_path) if before_path else None
         listed = read_skip_file(skip_file) if skip_file else ()
         counter, note = None, None
@@ -360,5 +385,9 @@ def run(
         return 1
     print("\n".join(report.lines(before)))
     if json_path:
-        json_path.write_text(json.dumps(report.to_dict(), indent=2), encoding="utf-8")
+        try:
+            json_path.write_text(json.dumps(report.to_dict(), indent=2), encoding="utf-8")
+        except OSError as e:
+            print(f"Error: can't write {json_path}: {e.strerror}", file=sys.stderr)
+            return 1
     return 0
