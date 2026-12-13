@@ -218,6 +218,16 @@ class SummaryCache:
         ).fetchall()
         return {r[0] for r in rows}
 
+    def get_many(self, keys: Sequence[str]) -> dict[str, str]:
+        """The cached summaries among ``keys``. Read-only."""
+        if not keys:
+            return {}
+        rows = self.conn.execute(
+            "SELECT summary_sha256, summary FROM public.summary_cache WHERE summary_sha256 = ANY(%s)",
+            (list(keys),),
+        ).fetchall()
+        return {str(k): str(v) for k, v in rows}
+
     def missing(
         self, model: str, thinking_level: str, posts: Sequence[tuple[str, Sequence[Section]]]
     ) -> tuple[int, int]:

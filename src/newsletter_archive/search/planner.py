@@ -130,6 +130,7 @@ class Estimate:
     embed_usd_per_million: float
     summary_usd_per_million: float
     local_embedding: bool = False  # a local model: embedding costs nothing and has no ceiling
+    summaries_to_embed: int = 0  # already written, but their embedding input changed
 
     @property
     def cost_usd(self) -> float:
@@ -149,6 +150,8 @@ class Estimate:
                 f"to embed: {self.passages - self.passages_cached} of {self.passages} passages "
                 f"({self.passages_cached} cached), ~{self.embed_tokens:,} tokens; "
             )
+        if self.summaries_to_embed:
+            embed += f"summaries to embed again: {self.summaries_to_embed}; "
         return embed + (
             f"summaries to write: {self.summaries}, ~{self.summary_tokens:,} tokens; "
             f"estimated cost ~${self.cost_usd:.2f}"

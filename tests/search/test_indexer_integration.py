@@ -613,3 +613,24 @@ def test_subtitle_is_kept_when_only_the_summary_is_written(cfg, conn):
     run(on, conn)
     [(heading,)] = rows(conn, "SELECT search_heading FROM idx_g1.passages WHERE kind = 'summary'")
     assert heading == "On taking a sabbatical"
+
+
+def test_the_dry_run_counts_summaries_embedded_again_for_a_subtitle(cfg, conn):
+    recs = [record("with", 1), record("without", 2)]
+    recs[0]["subtitle"] = "On taking a sabbatical"
+    write_archive(cfg, recs)
+    # The dry run looks summaries up by the configured model and level, so the fake must use them.
+    summarizer = FakeSummarizer()
+    summarizer.model = cfg.search.summaries.model
+    summarizer.thinking_level = cfg.search.summaries.thinking_level
+    run(cfg, conn, summarizer=summarizer)
+    on = small_config(cfg, index_subtitle=True)
+    estimate = run(on, conn, IndexOptions(dry_run=True))[0].estimate
+    assert (estimate.summaries, estimate.summaries_to_embed) == (0, 1)
+    assert estimate.passages == estimate.passages_cached and estimate.embed_tokens > 0
+    assert estimate.cost_usd > 0 and "summaries to embed again: 1;" in estimate.line()
+    with pytest.raises(SpendingCeilingError):
+        run(small_config(on, max_embed_tokens_per_run=1), conn)
+    run(on, conn, summarizer=summarizer)
+    again = run(small_config(on, chunk_overlap_words=49), conn, IndexOptions(dry_run=True))[0].estimate
+    assert again.summaries_to_embed == 0

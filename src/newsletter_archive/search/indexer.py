@@ -61,6 +61,7 @@ from .summaries import (
     CachedSummarizer,
     SummaryCache,
     SummaryError,
+    summary_key,
 )
 from .text import fold
 
@@ -487,16 +488,29 @@ class Indexer:
         texts = [t for pid in plan.to_index for t in inputs[pid]]
         cache = EmbeddingCache(self.conn, self.model, self.dim)
         embed_tokens, cached = cache.missing(texts)
-        summaries_needed = summary_tokens = 0
+        summaries_needed = summary_tokens = summaries_to_embed = 0
         if self.s.summaries.enabled:
             sc = self.s.summaries
             posts = [
                 (loaded.prepared[pid].post.title, loaded.prepared[pid].sections)
                 for pid in plan.to_index + plan.summary_only
             ]
-            summaries_needed, summary_tokens = SummaryCache(self.conn).missing(
-                sc.model, sc.thinking_level, posts
-            )
+            summary_cache = SummaryCache(self.conn)
+            summaries_needed, summary_tokens = summary_cache.missing(sc.model, sc.thinking_level, posts)
+            # A written summary is embedded again when the text around it changed (title, subtitle).
+            keys = {
+                pid: summary_key(sc.model, sc.thinking_level, p.post.title, p.sections)
+                for pid, p in ((pid, loaded.prepared[pid]) for pid in plan.to_index + plan.summary_only)
+            }
+            written = summary_cache.get_many(sorted(set(keys.values())))
+            again = [
+                self._summary_input(loaded.prepared[pid], written[key])
+                for pid, key in keys.items()
+                if key in written
+            ]
+            again_tokens, again_cached = cache.missing(again)
+            embed_tokens += again_tokens
+            summaries_to_embed = len(again) - again_cached
         return Estimate(
             passages=len(texts),
             passages_cached=cached,
@@ -505,6 +519,7 @@ class Indexer:
             summary_tokens=summary_tokens,
             embed_usd_per_million=0.0 if is_local_model(self.model) else self.s.embed_usd_per_million_tokens,
             local_embedding=is_local_model(self.model),
+            summaries_to_embed=summaries_to_embed,
             summary_usd_per_million=self.s.summary_usd_per_million_tokens,
         )
 
