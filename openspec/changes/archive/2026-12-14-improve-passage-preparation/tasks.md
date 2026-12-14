@@ -92,15 +92,17 @@ In C, 16 of the 120 targeted questions miss the post, and 17 find the post but n
 ## 8. Go live (no PR; not on a Saturday)
 
 - [x] 8.1 Back up the live database; copy the new `summary_cache` rows from the copy **(ask)**
-- [ ] 8.2 The user merges PR 6; `archive extract`; `archive index --dry-run` must show about 312 changed posts and 0 summaries to write, otherwise stop
-- [ ] 8.3 `archive index` **(ask)**; then add the settings that passed to `config.yaml` and index again
-- [ ] 8.4 Score the live index once; stop and look if it is more than 1 point from the copy's result
+- [x] 8.2 The user merges PR 6; `archive extract`; `archive index --dry-run` must show about 312 changed posts and 0 summaries to write, otherwise stop
+- [x] 8.3 `archive index` **(ask)**; then add the settings that passed to `config.yaml` and index again
+- [x] 8.4 Score the live index once; stop and look if it is more than 1 point from the copy's result
 - [ ] 8.5 Drop `archive_prep` when the user says so
+
+Live since 2026-12-14: 315 posts re-indexed for B, then 84 for C; 16,425 passages, 0 summaries written, $0. The live index gives the same result as the copy on every human question (recall@10 0.854, MRR 0.81, p90 7.9 s) and on every count in the data quality report. 8.5 is housekeeping on one machine, so it doesn't hold up archiving the change.
 
 ## 9. Record the result (PR 7)
 
-- [ ] 9.1 Measurements in the config comments and README. Defaults stay off in the repo, because the results are from one archive
-- [ ] 9.2 Sync the specs and archive the change
+- [x] 9.1 Measurements in the config comments and README. Defaults stay off in the repo, because the results are from one archive
+- [x] 9.2 Sync the specs and archive the change
 
 ## Every PR (definition of done)
 
