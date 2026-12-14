@@ -34,9 +34,10 @@ user_agent: "newsletter-archive/0.1 (personal archive; one request every 2s)"
 #   local_model_path: ../leadership-coach-datasets/models/qwen3-embedding-0.6b-archive-v5
 #   chunk_words: 300
 #   chunk_overlap_words: 50
-#   heading_path: false           # true: search passages by the headings above them too
+#   heading_path: false           # true: search passages by the headings above them too (measured: no gain)
 #   skip_headings: []             # sections to leave out of search, e.g. ["Timestamps", "References"]
-#   index_subtitle: false         # true: search each post's subtitle too
+#                                 # (measured: a smaller index, search no better or worse)
+#   index_subtitle: false         # true: search each post's subtitle too (measured: no gain)
 #   candidates: 100
 #   rerank_top: 20
 #   rerank_timeout_seconds: 20
