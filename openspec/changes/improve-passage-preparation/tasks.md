@@ -47,22 +47,51 @@
 
 Needs PRs 1–5 merged. Each item marked **(ask)** needs the user's yes first.
 
-- [ ] 6.1 Back up the live database and restore it as `archive_prep`; the private folder, its config and the guarded `run_step.sh` (lld §11) **(ask)**
-- [ ] 6.2 Version A: quality report, plus the synthetic and human question sets
-- [ ] 6.3 Write the targeted questions and controls (Gemini, about $0.15) **(ask)**; the user reviews 20; freeze them; score version A on them
-- [ ] 6.4 Version B, from the PR 6 branch: dry run, then build (Gemini, about $1.60) **(ask)**; score
-- [ ] 6.5 Versions C (skip list), D (heading path) and E (subtitle): build and score each; keep or drop each by the rules in lld §12
-- [ ] 6.6 Results table in this file (numbers only); the user accepts or rejects each step
+- [x] 6.1 Back up the live database and restore it as `archive_prep`; the private folder, its config and the guarded `run_step.sh` (lld §11) **(ask)**
+- [x] 6.2 Version A: quality report, plus the synthetic and human question sets
+- [x] 6.3 Write the targeted questions and controls (Gemini, about $0.15) **(ask)**; the user reviews 20; freeze them; score version A on them
+- [x] 6.4 Version B, from the PR 6 branch: dry run, then build (Gemini, about $1.60) **(ask)**; score
+- [x] 6.5 Versions C (skip list), D (heading path) and E (subtitle): build and score each; keep or drop each by the rules in lld §12
+- [x] 6.6 Results table in this file (numbers only); the user accepts or rejects each step
+
+### Results (2026-12-14)
+
+Measured on a copy of one archive (855 posts). A is the code before this change, B adds words apart, C is B plus the skip list, D is C plus the heading path, E is C plus the searchable subtitle.
+
+| | A | B | C | D | E |
+|---|---|---|---|---|---|
+| Human recall@10 (36) | 0.854 | 0.854 | 0.854 | 0.868 | 0.854 |
+| Human MRR | 0.79 | 0.81 | 0.81 | 0.81 | 0.81 |
+| Synthetic recall@10 (191) | 0.833 | 0.827 | 0.827 | 0.843 | 0.838 |
+| Synthetic MRR | 0.571 | 0.578 | 0.575 | 0.575 | 0.573 |
+| Targeted recall@10 (120) | 0.87 | 0.87 | 0.87 | 0.85 | 0.87 |
+| Targeted passage hit@10 | 0.74 | 0.72 | 0.72 | 0.70 | 0.72 |
+| Controls recall@10 / passage hit@10 (40) | 0.78 / 0.47 | same | same | same | same |
+| p90 seconds, human / synthetic | 7.9 / 8.6 | 7.9 / 7.9 | 7.8 / 7.7 | 7.8 / 7.7 | 7.9 / 7.9 |
+| Joined words | 1,621 | 0 | 0 | 0 | 0 |
+| Headings missing from passages | 650 | 650 | 649 | 22 | 649 |
+| Skip-list sections indexed | 152 | 152 | 0 | 0 | 0 |
+| Subtitles not searchable | 767 | 767 | 767 | 767 | 0 |
+| Passages | 16,572 | 16,577 | 16,425 | 16,429 | 16,425 |
+
+Every comparison (A to B, B to C, C to D, C to E, A to C) is "no clear change": the text is cleaner, but search is not measurably better or worse.
+
+- **B, words apart: accepted.** Within every limit in lld §12.
+- **C, skip list: accepted.** Within every limit.
+- **D, heading path: rejected, stays off.** It had to raise targeted passage hit@10; it went from 0.725 to 0.700 (p 0.37).
+- **E, searchable subtitle: rejected, stays off.** Synthetic MRR fell 0.2 points, and the rule allowed no fall.
+
+In C, 16 of the 120 targeted questions miss the post, and 17 find the post but not the passage.
 
 ## 7. Words stay apart (PR 6: opened early, merged only after 6.6)
 
 - [x] 7.1 `_xml_text`, `_soup_text` and `_code_text` with one rule for both extraction paths (lld §2)
 - [x] 7.2 Tests: line breaks, nested lists, paragraphs in a quote, a partly bold word, code; property test that only whitespace changes; the detector from PR 5 fails the old function and passes the new one
-- [ ] 7.3 Version B's results in the PR body
+- [x] 7.3 Version B's results in the PR body
 
 ## 8. Go live (no PR; not on a Saturday)
 
-- [ ] 8.1 Back up the live database; copy the new `summary_cache` rows from the copy **(ask)**
+- [x] 8.1 Back up the live database; copy the new `summary_cache` rows from the copy **(ask)**
 - [ ] 8.2 The user merges PR 6; `archive extract`; `archive index --dry-run` must show about 312 changed posts and 0 summaries to write, otherwise stop
 - [ ] 8.3 `archive index` **(ask)**; then add the settings that passed to `config.yaml` and index again
 - [ ] 8.4 Score the live index once; stop and look if it is more than 1 point from the copy's result
